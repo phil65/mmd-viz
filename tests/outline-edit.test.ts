@@ -222,3 +222,12 @@ describe("edits that Markdown would regroup", () => {
     expect(parseOutline("---\ntitle: 'it''s'\n---\n- a\n- b\n").title).toBe("it's");
   });
 });
+
+describe("removing down to one top-level node", () => {
+  it("makes that node the root", () => {
+    const md = "---\ntitle: T\n---\n- a\n  - a1\n- b\n";
+    const out = removeOutlineNode(md, "0.1");
+    expect(out).toBe("---\ntitle: T\n---\n- a\n  - a1\n");
+    expect(parseOutline(out).root.content).toBe("a");
+  });
+});

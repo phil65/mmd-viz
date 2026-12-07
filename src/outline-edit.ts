@@ -101,14 +101,19 @@ function nodeAtLine(root: OutlineNode, line: number): OutlineNode | undefined {
  * written at `added.line` has `added.id`); else nothing.
  */
 function checked(
-  before: Shape,
+  before: OutlineNode,
   change: (shape: Shape) => void,
   markdown: string,
   options: ParseOutlineOptions,
   added?: { line: number; id: string },
 ): string | undefined {
-  const expected = structuredClone(before);
+  let expected = shapeOf(before);
   change(expected);
+  // A root named by the title with one node left: that node is the root now
+  const [only] = expected.children;
+  if (!before.source && before.children.length > 1 && expected.children.length === 1 && only) {
+    expected = only;
+  }
   const { root } = parseOutline(markdown, options);
   if (!sameShape(shapeOf(root), expected)) return undefined;
   if (added && nodeAtLine(root, added.line)?.id !== added.id) return undefined;
@@ -161,7 +166,7 @@ export function renameOutlineNode(
     const at = shapeAt(shape, id);
     if (at) at.content = cleanInline(label);
   };
-  return checked(shapeOf(root), renamed, next, options) ?? markdown;
+  return checked(root, renamed, next, options) ?? markdown;
 }
 
 /** Inserts a node into a shape at `id` (its parent's child at that index). */
@@ -182,7 +187,7 @@ function addition(
   id: string,
 ): OutlineEdit | undefined {
   const next = checked(
-    shapeOf(before),
+    before,
     inserted(id, cleanInline(label)),
     lines.toString(),
     options,
@@ -298,7 +303,7 @@ export function removeOutlineNode(
       // No double blank line where it was
       lines.lines.splice(line, 1);
     }
-    return checked(shapeOf(root), removed, lines.toString(), options);
+    return checked(root, removed, lines.toString(), options);
   };
   return attempt(false) ?? attempt(true) ?? markdown;
 }
