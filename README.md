@@ -285,6 +285,27 @@ code blocks, tables and rules are left out. Links and images become their text,
 task items get ☐ / ☑. A single top-level heading or item is the root, otherwise
 the frontmatter `title` (or `rootLabel`) names one.
 
+Every node also says where it is written (`node.source`: its kind, lines,
+prefix and Markdown text), so an editor can change the outline from the map.
+These change only the lines they must, so the rest of the text stays as written:
+
+```ts
+import { addOutlineChild, addOutlineSibling, removeOutlineNode, renameOutlineNode } from "mmd-viz";
+
+let md = renameOutlineNode(markdown, "0.0", "Develop"); // "## Develop"
+const child = addOutlineChild(md, "0.1", "Announce"); // "- Announce" under "## Ship"
+md = child.markdown; // child.id is "0.1.1", the new node's id
+md = addOutlineSibling(md, "0.0.0", "Docs").markdown; // "- Docs" after "- **Core** features"
+md = removeOutlineNode(md, "0.0.1"); // "- Docs" goes again (with its branch, if it had one)
+```
+
+A new node is written like its siblings; the first child of a heading or an
+item is a list item (a paragraph becomes one to get a child). Renaming a root
+named by the title sets the frontmatter `title`. Each edit reads its result
+again: where Markdown would regroup the neighbours (a list running on across a
+blank line, a label like `- x` turning a paragraph into an item), it is
+refused and the Markdown comes back unchanged (`id` is `undefined`).
+
 ## Mermaid Styling Conventions
 
 Everything is standard Mermaid syntax:

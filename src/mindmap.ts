@@ -6,6 +6,16 @@ import mindmap from "pele/diagrams/mindmap";
 // instance pele/lazy uses too: models from here render there.
 register(mindmap);
 
+export {
+  addOutlineChild,
+  addOutlineSibling,
+  findOutlineNode,
+  parentOutlineId,
+  removeOutlineNode,
+  renameOutlineNode,
+} from "./outline-edit.js";
+export type { OutlineEdit } from "./outline-edit.js";
+
 /**
  * Mind maps from plain Markdown: headings, nested lists and paragraphs become
  * branches (the format markmap reads), drawn by pele's mindmap layout.
@@ -19,6 +29,27 @@ export interface OutlineNode {
   children: OutlineNode[];
   /** Folded in the source (`<!-- markmap: fold -->` or `foldAll` above it). */
   folded: boolean;
+  /** Where the node is written; absent on a root named by `rootLabel` or the title. */
+  source?: OutlineSource;
+}
+
+/** Where an outline node is written in its Markdown (line indices from 0, frontmatter included). */
+export interface OutlineSource {
+  kind: "heading" | "item" | "paragraph";
+  /** First line of the node's own text. */
+  line: number;
+  /** Last line of its own text (continuation lines of an item or paragraph). */
+  lineEnd: number;
+  /** Last line of its branch (its own text, its children and, for a heading, its section). */
+  end: number;
+  /** What comes before the text on its first line: `## `, `  - `, `> `. */
+  prefix: string;
+  /** Heading level (1-6). */
+  level?: number;
+  /** The node's Markdown as written, without fold comments: what an editor shows. */
+  text: string;
+  /** Its fold comments (`<!-- markmap: fold -->`), kept when the text is replaced. */
+  marks: string;
 }
 
 export interface Outline {
@@ -64,15 +95,50 @@ interface Draft {
   children: Draft[];
   folded: boolean;
   foldAll: boolean;
+  parent: Draft | null;
+  end: number;
+  source?: Omit<OutlineSource, "end" | "text" | "marks"> & { raw: string[] };
 }
 
-/** Splits off a leading `---` YAML block; returns its `title` and the rest. */
-function stripFrontmatter(markdown: string): { title: string | undefined; body: string } {
-  const match = /^﻿?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(markdown);
-  if (!match) return { title: undefined, body: markdown };
+const newDraft = (parent: Draft | null): Draft => ({
+  content: "",
+  children: [],
+  folded: false,
+  foldAll: false,
+  parent,
+  end: -1,
+});
+
+/** A YAML scalar's text: `"..."` with its escapes, `'...'` with `''` for a quote. */
+function unquote(value: string): string {
+  if (/^".*"$/.test(value)) {
+    try {
+      return String(JSON.parse(value));
+    } catch {
+      return value.slice(1, -1);
+    }
+  }
+  if (/^'.*'$/.test(value)) return value.slice(1, -1).replaceAll("''", "'");
+  return value;
+}
+
+const FRONTMATTER = /^﻿?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
+
+/** Splits off a leading `---` YAML block; returns its `title`, the rest and its line count. */
+function stripFrontmatter(markdown: string): {
+  title: string | undefined;
+  body: string;
+  lines: number;
+} {
+  const match = FRONTMATTER.exec(markdown);
+  if (!match) return { title: undefined, body: markdown, lines: 0 };
   const titleLine = /^title:[ \t]*(.*)$/m.exec(match[1] ?? "");
-  const title = titleLine?.[1]?.trim().replace(/^(["'])(.*)\1$/, "$2") || undefined;
-  return { title, body: markdown.slice(match[0].length) };
+  const title = unquote(titleLine?.[1]?.trim() ?? "") || undefined;
+  return {
+    title,
+    body: markdown.slice(match[0].length),
+    lines: match[0].split("\n").length - (match[0].endsWith("\n") ? 1 : 0),
+  };
 }
 
 function indentWidth(whitespace: string): number {
@@ -101,8 +167,8 @@ export function cleanInline(text: string): string {
  * Code blocks, tables and thematic breaks are left out.
  */
 export function parseOutline(markdown: string, options: ParseOutlineOptions = {}): Outline {
-  const { title, body } = stripFrontmatter(markdown);
-  const top: Draft = { content: "", children: [], folded: false, foldAll: false };
+  const { title, body, lines: offset } = stripFrontmatter(markdown);
+  const top = newDraft(null);
   // Open headings, each with the level it was written at.
   const headings: Array<{ level: number; node: Draft }> = [];
   // Open list items under the innermost heading, with their indentation.
@@ -111,17 +177,50 @@ export function parseOutline(markdown: string, options: ParseOutlineOptions = {}
   let open: Draft | null = null;
   let openIsItem = false;
   let fence: string | null = null;
+  // Whose branch a code block's lines are part of
+  let fenceOwner: Draft = top;
+  let lineNo = offset - 1;
 
   const parent = (): Draft => headings.at(-1)?.node ?? top;
-  const add = (container: Draft, raw: string): Draft => {
-    const node: Draft = { content: "", children: [], folded: false, foldAll: false };
+  // A block (code, table, rule) indented under a list item is part of it, else of the heading
+  const blockOwner = (line: string): Draft => {
+    const indent = indentWidth(/^[ \t]*/.exec(line)?.[0] ?? "");
+    for (let at = items.length - 1; at >= 0; at--) {
+      const entry = items[at];
+      if (entry && entry.indent < indent) return entry.node;
+    }
+    return parent();
+  };
+  // The line belongs to this node's branch, and to its ancestors'.
+  const touch = (node: Draft | null) => {
+    for (let at = node; at; at = at.parent) at.end = Math.max(at.end, lineNo);
+  };
+  const add = (
+    container: Draft,
+    raw: string,
+    kind: OutlineSource["kind"],
+    prefix: string,
+    level?: number,
+  ): Draft => {
+    const node = newDraft(container);
+    node.source = {
+      kind,
+      line: lineNo,
+      lineEnd: lineNo,
+      prefix,
+      raw: [],
+      ...(level === undefined ? {} : { level }),
+    };
     appendText(node, raw);
     container.children.push(node);
+    touch(node);
     return node;
   };
 
   for (const line of body.split(/\r?\n/)) {
+    lineNo++;
     if (fence !== null) {
+      touch(fenceOwner);
       if (line.trimStart().startsWith(fence)) fence = null;
       continue;
     }
@@ -129,6 +228,8 @@ export function parseOutline(markdown: string, options: ParseOutlineOptions = {}
     if (fenceOpen) {
       fence = fenceOpen[1] ?? "```";
       open = null;
+      fenceOwner = blockOwner(line);
+      touch(fenceOwner);
       continue;
     }
     if (!line.trim()) {
@@ -141,7 +242,7 @@ export function parseOutline(markdown: string, options: ParseOutlineOptions = {}
     if (heading) {
       const level = heading[1]?.length ?? 1;
       while ((headings.at(-1)?.level ?? 0) >= level) headings.pop();
-      const node = add(parent(), heading[2] ?? "");
+      const node = add(parent(), heading[2] ?? "", "heading", `${"#".repeat(level)} `, level);
       headings.push({ level, node });
       items = [];
       open = null;
@@ -152,6 +253,7 @@ export function parseOutline(markdown: string, options: ParseOutlineOptions = {}
     if (THEMATIC_BREAK.test(line) || /^\s*\|/.test(line)) {
       open = null;
       openIsItem = false;
+      touch(blockOwner(line));
       continue;
     }
 
@@ -159,7 +261,9 @@ export function parseOutline(markdown: string, options: ParseOutlineOptions = {}
     if (item) {
       const indent = indentWidth(item[1] ?? "");
       while ((items.at(-1)?.indent ?? -1) >= indent) items.pop();
-      const node = add(items.at(-1)?.node ?? parent(), item[2] ?? "");
+      const content = item[2] ?? "";
+      const prefix = line.slice(0, line.length - content.length).replace(/[ \t]*$/, " ");
+      const node = add(items.at(-1)?.node ?? parent(), content, "item", prefix);
       items.push({ indent, node });
       open = node;
       openIsItem = true;
@@ -171,11 +275,14 @@ export function parseOutline(markdown: string, options: ParseOutlineOptions = {}
     if (open && (!openIsItem || indent > (items.at(-1)?.indent ?? 0))) {
       // A paragraph's next line, or an item's indented continuation.
       appendText(open, text);
+      if (open.source) open.source.lineEnd = lineNo;
+      touch(open);
       continue;
     }
     // A paragraph: a leaf under the heading (a line left of a list ends the list).
     items = [];
-    open = add(parent(), text);
+    const trimmed = text.trimStart();
+    open = add(parent(), trimmed, "paragraph", line.slice(0, line.length - trimmed.length));
     openIsItem = false;
   }
 
@@ -191,6 +298,7 @@ export function parseOutline(markdown: string, options: ParseOutlineOptions = {}
 }
 
 function appendText(node: Draft, raw: string) {
+  node.source?.raw.push(raw);
   const marks = [...raw.matchAll(FOLD_COMMENT)].map((match) => match[1]?.toLowerCase());
   if (marks.includes("fold")) node.folded = true;
   if (marks.includes("foldall")) node.foldAll = node.folded = true;
@@ -200,10 +308,22 @@ function appendText(node: Draft, raw: string) {
 
 function finish(draft: Draft, id: string, foldAll: boolean): OutlineNode {
   const inherited = foldAll || draft.foldAll;
+  let source: OutlineSource | undefined;
+  if (draft.source) {
+    const { raw, ...where } = draft.source;
+    const written = raw.map((part) => part.trim()).join(" ");
+    source = {
+      ...where,
+      end: draft.end,
+      text: written.replace(FOLD_COMMENT, "").replace(/[ \t]+/g, " ").trim(),
+      marks: [...written.matchAll(FOLD_COMMENT)].map((match) => match[0]).join(" "),
+    };
+  }
   return {
     id,
     content: draft.content,
     folded: draft.folded || inherited,
+    ...(source ? { source } : {}),
     children: draft.children
       // Comment-only lines leave empty nodes behind; their children move up.
       .flatMap((child) => (child.content ? [child] : child.children))
