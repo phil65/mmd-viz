@@ -70,7 +70,7 @@ Powered by [`pele`](https://github.com/obsidianmd/pele) (synchronous, zero-DOM M
 
 ![Ishikawa diagram](https://raw.githubusercontent.com/phil65/mmd-viz/main/assets/ishikawa.svg)
 
-All images are generated from [assets/src](./assets/src) (`npm run assets`).
+All images are generated from [assets/src](./assets/src) (`bun run assets`).
 
 ## Features
 

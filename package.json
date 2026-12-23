@@ -62,16 +62,19 @@
     "LICENSE"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/cli.js",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "bun check --no-script",
+    "lint": "bun lint --no-script --max-warnings=0 src tests playground scripts",
+    "fmt": "bun fmt --no-script src tests playground scripts",
+    "fmt:check": "bun fmt --no-script --check src tests playground scripts",
     "test": "vitest run",
-    "check": "npm run typecheck && npm test && npm run build",
-    "assets": "npm run build && node scripts/build-assets.mjs",
+    "check": "bun run fmt:check && bun run lint && bun run typecheck && bun run test && bun run build",
+    "assets": "bun run build && node scripts/build-assets.mjs",
     "test:browser": "node tests/browser/run.mjs",
-    "prepublishOnly": "npm run check"
+    "prepublishOnly": "bun run check"
   },
   "dependencies": {
     "pele": "^1.13.0"

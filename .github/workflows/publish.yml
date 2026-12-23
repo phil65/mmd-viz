@@ -12,13 +12,13 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v7.0.1
+      - uses: oven-sh/setup-bun@v2.2.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
-          cache: npm
       - run: npm install -g npm@latest
-      - run: npm ci
-      - run: npm run check
+      - run: bun install --frozen-lockfile
+      - run: bun run check
       - run: npm publish --provenance --access public
