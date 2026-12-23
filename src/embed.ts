@@ -55,8 +55,7 @@ export function animateSvg(svg: string, type: string, options: AnimateSvgOptions
     animate: true,
     style: "embed",
   });
-  const defs = motion.css || motion.defs.length
-    ? `<defs><style>${motion.css}</style>${motion.defs.join("")}</defs>`
-    : "";
+  const defs =
+    motion.css || motion.defs.length ? `<defs><style>${motion.css}</style>${motion.defs.join("")}</defs>` : "";
   return `${match[1]}${defs}${motion.inner}</svg>`;
 }

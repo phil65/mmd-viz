@@ -1,5 +1,5 @@
 // Browser test for mmd-viz/interactive (and folding): geometry needs a real engine.
-// Run: npm run test:browser (needs `npx playwright install chromium` once)
+// Run: bun run test:browser (needs `bunx playwright install chromium` once)
 import { build } from "esbuild";
 import { chromium } from "playwright";
 
@@ -15,7 +15,9 @@ const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1600, height: 1200 } });
 const errors = [];
 page.on("pageerror", (error) => errors.push(error.message));
-await page.setContent(`<html><body style="margin:0"><script>${script.replaceAll("</script", "<\\/script")}</script></body></html>`);
+await page.setContent(
+  `<html><body style="margin:0"><script>${script.replaceAll("</script", "<\\/script")}</script></body></html>`,
+);
 
 const results = await page.evaluate(() => {
   const count = (id, selector) => document.querySelectorAll(`#${id} ${selector}`).length;
@@ -37,7 +39,9 @@ const results = await page.evaluate(() => {
     } else if (name === "quadrantChart") {
       const on = () => [...document.querySelectorAll(`#${id} .mmdi-on`)];
       controls.focusOn("Beta");
-      row.beta = on().map((el) => `${el.tagName}:${el.dataset.id ?? el.textContent}`).sort();
+      row.beta = on()
+        .map((el) => `${el.tagName}:${el.dataset.id ?? el.textContent}`)
+        .sort();
       row.focus = controls.focus;
       controls.focusOn("Dup");
       row.dup = on().length;
@@ -51,7 +55,8 @@ const results = await page.evaluate(() => {
       row.step = controls.step;
       row.now = count(id, ".mmdi-now");
       row.past = count(id, ".mmdi-past");
-      if (name === "state") row.busyNow = document.querySelector(`#${id} g.pele-node[data-id="Busy"]`).classList.contains("mmdi-now");
+      if (name === "state")
+        row.busyNow = document.querySelector(`#${id} g.pele-node[data-id="Busy"]`).classList.contains("mmdi-now");
     }
     controls.reset();
     row.clean = count(id, ".mmdi-on, .mmdi-now, .mmdi-past") === 0;
@@ -71,7 +76,9 @@ for (const mode of ["framed", "embed"]) {
   await page.waitForTimeout(300);
   hovered[mode] = await page.evaluate((id) => {
     const opacity = (text) =>
-      getComputedStyle([...document.querySelectorAll(`#${id} .pele-point-labels > .pele-label`)].find((el) => el.textContent === text)).opacity;
+      getComputedStyle(
+        [...document.querySelectorAll(`#${id} .pele-point-labels > .pele-label`)].find((el) => el.textContent === text),
+      ).opacity;
     return { focus: window.api[id].focus, gamma: opacity("Gamma"), beta: opacity("Beta"), alpha: opacity("Alpha") };
   }, `quadrantChart-${mode}`);
   await page.mouse.move(1590, 1190);
@@ -88,7 +95,10 @@ for (const mode of ["framed", "embed"]) {
   expect(f.hubOn === 7 && !f.dOn, `${mode} flowchart hover: ${JSON.stringify(f)}`);
   const s = results[`sankey-${mode}`];
   expect(s.bToC && !s.xToD, `${mode} sankey flow through B: ${JSON.stringify(s)}`);
-  expect(results[`gitGraph-${mode}`].on >= 2, `${mode} gitGraph branch: ${JSON.stringify(results[`gitGraph-${mode}`])}`);
+  expect(
+    results[`gitGraph-${mode}`].on >= 2,
+    `${mode} gitGraph branch: ${JSON.stringify(results[`gitGraph-${mode}`])}`,
+  );
   const st = results[`state-${mode}`];
   expect(st.steps === 3 && st.step === 1 && st.busyNow, `${mode} state stepping: ${JSON.stringify(st)}`);
   const sq = results[`sequence-${mode}`];
@@ -97,11 +107,17 @@ for (const mode of ["framed", "embed"]) {
   // the point and its label, by name though pele draws them in different orders
   expect(
     JSON.stringify(q.beta) === JSON.stringify(["circle:Beta", "text:Beta"]) && q.focus === "Beta",
-    `${mode} quadrant focus: ${JSON.stringify(q)}`
+    `${mode} quadrant focus: ${JSON.stringify(q)}`,
   );
-  expect(q.dup === 4 && JSON.stringify(q.kept) === '["Alpha"]', `${mode} quadrant names twice, kept labels: ${JSON.stringify(q)}`);
+  expect(
+    q.dup === 4 && JSON.stringify(q.kept) === '["Alpha"]',
+    `${mode} quadrant names twice, kept labels: ${JSON.stringify(q)}`,
+  );
   const x = results[`xychart-${mode}`];
-  expect(x.on.length === 2 && x.on.some((c) => c.includes("pele-line")) && x.on.some((c) => c.includes("pele-legend-item")), `${mode} xychart series: ${JSON.stringify(x)}`);
+  expect(
+    x.on.length === 2 && x.on.some((c) => c.includes("pele-line")) && x.on.some((c) => c.includes("pele-legend-item")),
+    `${mode} xychart series: ${JSON.stringify(x)}`,
+  );
   for (const name of ["flowchart", "sankey", "gitGraph", "state", "sequence", "quadrantChart", "xychart"]) {
     expect(results[`${name}-${mode}`].clean, `${mode} ${name} reset leaves classes`);
   }
@@ -109,8 +125,13 @@ for (const mode of ["framed", "embed"]) {
 for (const [mode, h] of Object.entries(hovered)) {
   // Alpha keeps its label (faded with the rest), Beta's stays hidden
   expect(
-    h.focus === "Gamma" && h.gamma === "1" && h.beta === "0" && Number(h.alpha) > 0 && Number(h.alpha) < 1 && h.after === null,
-    `${mode} quadrant hover: ${JSON.stringify(h)}`
+    h.focus === "Gamma" &&
+      h.gamma === "1" &&
+      h.beta === "0" &&
+      Number(h.alpha) > 0 &&
+      Number(h.alpha) < 1 &&
+      h.after === null,
+    `${mode} quadrant hover: ${JSON.stringify(h)}`,
   );
 }
 const hidden = results["hidden-flow"];
@@ -123,4 +144,6 @@ if (failures.length) {
   console.error(`✗ browser test\n  ${failures.join("\n  ")}`);
   process.exit(1);
 }
-console.log("✓ browser test: hover, flows, branches, quadrant points, xychart series, stepping, reset, folding (framed and embedded)");
+console.log(
+  "✓ browser test: hover, flows, branches, quadrant points, xychart series, stepping, reset, folding (framed and embedded)",
+);

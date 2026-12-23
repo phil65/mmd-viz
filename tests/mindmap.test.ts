@@ -1,11 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  countDescendants,
-  markdownToMindmap,
-  parseOutline,
-  renderMindmapSvg,
-  type OutlineNode,
-} from "../src/index.js";
+import { countDescendants, markdownToMindmap, parseOutline, renderMindmapSvg, type OutlineNode } from "../src/index.js";
 
 /** The tree as indented lines: "id content", folded marked with "*". */
 function lines(node: OutlineNode, depth = 0): string[] {
@@ -48,7 +42,7 @@ second line
   });
 
   it("gives several top-level items a root named by rootLabel or the title", () => {
-    const md = "---\ntitle: \"My map\"\n---\n- one\n- two\n";
+    const md = '---\ntitle: "My map"\n---\n- one\n- two\n';
     expect(lines(parseOutline(md).root)).toEqual(["0 My map", "  0.0 one", "  0.1 two"]);
     expect(parseOutline(md, { rootLabel: "Other" }).root.content).toBe("Other");
     expect(parseOutline("- one\n- two").root.content).toBe("");
@@ -65,11 +59,7 @@ second line
 - [x] done with [a link](https://x.y) and **bold**
 - [ ] todo <span>html</span> ![img](a.png)
 `);
-    expect(lines(root)).toEqual([
-      "0 Root",
-      "  0.0 ☑ done with a link and **bold**",
-      "  0.1 ☐ todo html img",
-    ]);
+    expect(lines(root)).toEqual(["0 Root", "  0.0 ☑ done with a link and **bold**", "  0.1 ☐ todo html img"]);
   });
 
   it("reads markmap fold comments", () => {
@@ -140,7 +130,7 @@ describe("renderMindmapSvg", () => {
     expect(svg).toContain("pele-root");
     expect(svg).not.toContain("<script");
     // Mind map nodes keep pele's pills, not the flowchart cards
-    expect(svg).not.toContain("mmd-card\"/><rect");
+    expect(svg).not.toContain('mmd-card"/><rect');
   });
 
   it("grows branches once when animated, honoring reduced motion", () => {

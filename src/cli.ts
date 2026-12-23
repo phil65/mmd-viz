@@ -91,9 +91,7 @@ function main(): void {
 
   const theme = (values.theme ?? "dark") as ThemeName;
   if (!THEME_NAMES.includes(theme)) {
-    process.stderr.write(
-      `Error: Invalid --theme "${theme}". Expected one of: ${THEME_NAMES.join(", ")}.\n`
-    );
+    process.stderr.write(`Error: Invalid --theme "${theme}". Expected one of: ${THEME_NAMES.join(", ")}.\n`);
     process.exitCode = 1;
     return;
   }
@@ -113,7 +111,7 @@ function main(): void {
     expandLevel = Number.parseInt(values["expand-level"], 10);
     if (!Number.isInteger(expandLevel) || expandLevel < 0) {
       process.stderr.write(
-        `Error: Invalid --expand-level "${values["expand-level"]}". Expected a whole number >= 0.\n`
+        `Error: Invalid --expand-level "${values["expand-level"]}". Expected a whole number >= 0.\n`,
       );
       process.exitCode = 1;
       return;

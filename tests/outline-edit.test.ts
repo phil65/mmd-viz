@@ -30,8 +30,7 @@ code
 ## Food
 `;
 
-const label = (markdown: string, id: string) =>
-  findOutlineNode(parseOutline(markdown).root, id)?.content;
+const label = (markdown: string, id: string) => findOutlineNode(parseOutline(markdown).root, id)?.content;
 
 describe("outline sources", () => {
   it("records where each node is written, frontmatter lines included", () => {
@@ -53,9 +52,7 @@ describe("outline sources", () => {
       prefix: "- ",
     });
     expect(findOutlineNode(root, "0.0.0.0")?.source?.prefix).toBe("  - ");
-    expect(findOutlineNode(root, "0.0.1")?.source?.text).toBe(
-      "**tools** and [maps](https://example.com)",
-    );
+    expect(findOutlineNode(root, "0.0.1")?.source?.text).toBe("**tools** and [maps](https://example.com)");
     // A paragraph spans its lines; a heading's section takes its code blocks
     expect(findOutlineNode(root, "0.1.0")?.source).toMatchObject({
       kind: "paragraph",
@@ -89,9 +86,7 @@ describe("renameOutlineNode", () => {
   });
 
   it("sets the frontmatter title of a root named by it", () => {
-    expect(renameOutlineNode("---\ntitle: T\n---\n- a\n- b\n", "0", "New")).toBe(
-      '---\ntitle: "New"\n---\n- a\n- b\n',
-    );
+    expect(renameOutlineNode("---\ntitle: T\n---\n- a\n- b\n", "0", "New")).toBe('---\ntitle: "New"\n---\n- a\n- b\n');
     expect(renameOutlineNode("- a\n- b\n", "0", "New")).toBe('---\ntitle: "New"\n---\n- a\n- b\n');
   });
 
@@ -157,9 +152,7 @@ describe("addOutlineChild", () => {
     expect(id).toBe("0.0");
     // Without a label the only node is the root
     expect(addOutlineChild("", "0", "first")).toEqual({ markdown: "- first\n", id: "0" });
-    expect(addOutlineChild("---\ntitle: T\n---\n", "0", "a").markdown).toBe(
-      "---\ntitle: T\n---\n# T\n\n- a\n",
-    );
+    expect(addOutlineChild("---\ntitle: T\n---\n", "0", "a").markdown).toBe("---\ntitle: T\n---\n# T\n\n- a\n");
   });
 
   it("adds to a root named by the title after the last top-level node", () => {
@@ -191,15 +184,11 @@ describe("edits that Markdown would regroup", () => {
     const md = "# R\n- a\n  ```js\n  code()\n  ```\n  | x |\n- b\n";
     expect(findOutlineNode(parseOutline(md).root, "0.0")?.source?.end).toBe(5);
     expect(removeOutlineNode(md, "0.0")).toBe("# R\n- b\n");
-    expect(addOutlineSibling(md, "0.0", "c").markdown).toBe(
-      "# R\n- a\n  ```js\n  code()\n  ```\n  | x |\n- c\n- b\n",
-    );
+    expect(addOutlineSibling(md, "0.0", "c").markdown).toBe("# R\n- a\n  ```js\n  code()\n  ```\n  | x |\n- c\n- b\n");
   });
 
   it("keeps a blank line where removing a node would join its neighbours", () => {
-    expect(removeOutlineNode("# R\nFirst\n- item\nSecond\n", "0.1")).toBe(
-      "# R\nFirst\n\nSecond\n",
-    );
+    expect(removeOutlineNode("# R\nFirst\n- item\nSecond\n", "0.1")).toBe("# R\nFirst\n\nSecond\n");
   });
 
   it("refuses an edit that would regroup other nodes", () => {

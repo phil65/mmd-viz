@@ -12,7 +12,7 @@ const viaRehype = (markdown: string, options?: MarkdownDiagramOptions) =>
       .use(remarkRehype)
       .use(rehypeMmdViz, options)
       .use(rehypeStringify, { allowDangerousHtml: true })
-      .processSync(markdown)
+      .processSync(markdown),
   );
 
 const viaRemark = (markdown: string, options?: MarkdownDiagramOptions) =>
@@ -22,7 +22,7 @@ const viaRemark = (markdown: string, options?: MarkdownDiagramOptions) =>
       .use(remarkMmdViz, options)
       .use(remarkRehype, { allowDangerousHtml: true })
       .use(rehypeStringify, { allowDangerousHtml: true })
-      .processSync(markdown)
+      .processSync(markdown),
   );
 
 const DOC = "# Doc\n\n```mermaid\nflowchart LR\n  a --> b\n```\n\n```ts\nconst x = 1;\n```\n";

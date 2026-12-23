@@ -100,7 +100,7 @@ const FLOW = `flowchart LR
 
 const drawn = (model: unknown) =>
   [...render(model as never).svg.matchAll(/<g class="pele-(node|edge|cluster)[^"]*" data-id="([^"]*)"/g)].map(
-    (m) => `${m[1]}:${m[2]}`
+    (m) => `${m[1]}:${m[2]}`,
   );
 
 describe("fold flowchart subgraphs", () => {

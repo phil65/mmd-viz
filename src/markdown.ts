@@ -69,7 +69,7 @@ function draw(
   lang: string,
   source: string,
   meta: string | null | undefined,
-  options: MarkdownDiagramOptions
+  options: MarkdownDiagramOptions,
 ): Drawn | null {
   const mermaid = options.mermaid ?? ["mermaid"];
   const mindmap = options.mindmap ?? ["markmap"];
@@ -82,9 +82,7 @@ function draw(
     idPrefix: `${base.idPrefix ?? "mmd"}${++blocks}`,
   };
   try {
-    const svg = isMindmap
-      ? renderMindmapSvg(source, blockOptions)
-      : renderAnimatedSvg(source, blockOptions);
+    const svg = isMindmap ? renderMindmapSvg(source, blockOptions) : renderAnimatedSvg(source, blockOptions);
     const alt = blockOptions.ariaLabel ?? blockOptions.title ?? (isMindmap ? "Mind map" : "Diagram");
     return { svg, alt };
   } catch (error) {
@@ -166,7 +164,12 @@ export function rehypeMmdViz(options: MarkdownDiagramOptions = {}) {
       parent.children.forEach((child, index) => {
         if (child.type !== "element") return;
         const [code] = child.children;
-        if (child.tagName === "pre" && child.children.length === 1 && code?.type === "element" && code.tagName === "code") {
+        if (
+          child.tagName === "pre" &&
+          child.children.length === 1 &&
+          code?.type === "element" &&
+          code.tagName === "code"
+        ) {
           const lang = fenceLanguage(code);
           const meta = (code.data as { meta?: string } | undefined)?.meta;
           const drawn = lang ? draw(lang, textOf(code), meta, options) : null;

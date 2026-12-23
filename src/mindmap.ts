@@ -195,13 +195,7 @@ export function parseOutline(markdown: string, options: ParseOutlineOptions = {}
   const touch = (node: Draft | null) => {
     for (let at = node; at; at = at.parent) at.end = Math.max(at.end, lineNo);
   };
-  const add = (
-    container: Draft,
-    raw: string,
-    kind: OutlineSource["kind"],
-    prefix: string,
-    level?: number,
-  ): Draft => {
+  const add = (container: Draft, raw: string, kind: OutlineSource["kind"], prefix: string, level?: number): Draft => {
     const node = newDraft(container);
     node.source = {
       kind,
@@ -315,7 +309,10 @@ function finish(draft: Draft, id: string, foldAll: boolean): OutlineNode {
     source = {
       ...where,
       end: draft.end,
-      text: written.replace(FOLD_COMMENT, "").replace(/[ \t]+/g, " ").trim(),
+      text: written
+        .replace(FOLD_COMMENT, "")
+        .replace(/[ \t]+/g, " ")
+        .trim(),
       marks: [...written.matchAll(FOLD_COMMENT)].map((match) => match[0]).join(" "),
     };
   }
@@ -353,10 +350,7 @@ export function countDescendants(node: OutlineNode): number {
  * and class: labels never pass through Mermaid syntax, so nothing in them
  * needs escaping.
  */
-export function toMindmapModel(
-  outline: Outline,
-  options: MindmapModelOptions = {},
-): MindmapModel {
+export function toMindmapModel(outline: Outline, options: MindmapModelOptions = {}): MindmapModel {
   const foldedClass = options.foldedClass ?? "mmd-folded";
   const shown: Array<{ node: OutlineNode; folded: boolean }> = [];
   let skeleton = "mindmap\n";
@@ -373,9 +367,10 @@ export function toMindmapModel(
     const entry = shown[index];
     if (!entry) return;
     pelesNode.nodeId = entry.node.id;
-    pelesNode.descr = options.foldedLabel && entry.folded
-      ? options.foldedLabel(entry.node.content, countDescendants(entry.node))
-      : entry.node.content;
+    pelesNode.descr =
+      options.foldedLabel && entry.folded
+        ? options.foldedLabel(entry.node.content, countDescendants(entry.node))
+        : entry.node.content;
     // Plain text, a pill when it has children; a folded node keeps the pill look.
     pelesNode.type = entry.folded ? 1 : 0;
     if (entry.folded) pelesNode.class = foldedClass;

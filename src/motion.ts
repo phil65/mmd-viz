@@ -98,8 +98,7 @@ export function applyMotion(source: string, options: MotionOptions): Motion {
   const edgeIds = hasPanels
     ? [...inner.matchAll(/<g class="pele-edge[^"]*" data-id="([^"]+)"/g)].map((m) => edgeEnds(m[1] ?? "", isBlock))
     : [];
-  const attached = (id: string) =>
-    edgeIds.some((e) => endsAt(e, id));
+  const attached = (id: string) => edgeIds.some((e) => endsAt(e, id));
 
   // 1. Framed: flowchart-style nodes become cards with an accent bar (`:::cyan` …), hubs glow
   const nodeColor = new Map<string, string>();
@@ -112,55 +111,48 @@ export function applyMotion(source: string, options: MotionOptions): Motion {
   // Mind map nodes keep pele's shapes (pills colored by branch), and nodes with
   // compartments (class members, ER attributes, requirement fields) keep theirs
   if (framed && !isMindmap && !COMPARTMENT_TYPES.has(diagramType)) {
-    inner = inner.replace(
-      nodeRegex,
-      (_full, classes: string, nodeId: string, tx: string, ty: string, body: string) => {
-        const classList = classes.trim().split(/\s+/).filter(Boolean);
-        const matchedClass = classList.find((c) => c in ACCENT_PALETTE);
-        const isHub = classList.includes("hub");
-        const panelColor = isHub ? undefined : panels?.colorAt(Number.parseFloat(tx), Number.parseFloat(ty));
-        const color = matchedClass
-          ? (ACCENT_PALETTE[matchedClass] ?? DEFAULT_ACCENT)
-          : (panelColor ?? DEFAULT_ACCENT);
-        nodeColor.set(nodeId, color);
-        if (matchedClass || panelColor) nodeColored.add(nodeId);
-        if (isHub) nodeIsHub.add(nodeId);
+    inner = inner.replace(nodeRegex, (_full, classes: string, nodeId: string, tx: string, ty: string, body: string) => {
+      const classList = classes.trim().split(/\s+/).filter(Boolean);
+      const matchedClass = classList.find((c) => c in ACCENT_PALETTE);
+      const isHub = classList.includes("hub");
+      const panelColor = isHub ? undefined : panels?.colorAt(Number.parseFloat(tx), Number.parseFloat(ty));
+      const color = matchedClass ? (ACCENT_PALETTE[matchedClass] ?? DEFAULT_ACCENT) : (panelColor ?? DEFAULT_ACCENT);
+      nodeColor.set(nodeId, color);
+      if (matchedClass || panelColor) nodeColored.add(nodeId);
+      if (isHub) nodeIsHub.add(nodeId);
 
-        const rectMatch = body.match(
-          /<rect\s+x="([^"]+)"\s+y="([^"]+)"\s+width="([^"]+)"\s+height="([^"]+)"([^>]*)\/>/
-        );
-        let upgradedBody = body;
-        const chip = panelColor ? chipBody(body, color, !attached(nodeId)) : null;
+      const rectMatch = body.match(/<rect\s+x="([^"]+)"\s+y="([^"]+)"\s+width="([^"]+)"\s+height="([^"]+)"([^>]*)\/>/);
+      let upgradedBody = body;
+      const chip = panelColor ? chipBody(body, color, !attached(nodeId)) : null;
 
-        if (chip) {
-          upgradedBody = chip;
-        } else if (rectMatch && rectMatch[1] && rectMatch[2] && rectMatch[3] && rectMatch[4]) {
-          const rx = Number.parseFloat(rectMatch[1]);
-          const ry = Number.parseFloat(rectMatch[2]);
-          const rw = Number.parseFloat(rectMatch[3]);
-          const rh = Number.parseFloat(rectMatch[4]);
+      if (chip) {
+        upgradedBody = chip;
+      } else if (rectMatch && rectMatch[1] && rectMatch[2] && rectMatch[3] && rectMatch[4]) {
+        const rx = Number.parseFloat(rectMatch[1]);
+        const ry = Number.parseFloat(rectMatch[2]);
+        const rw = Number.parseFloat(rectMatch[3]);
+        const rh = Number.parseFloat(rectMatch[4]);
 
-          if (isHub) {
-            const pulseClass = animate ? ` class="${pfx}-pulse"` : "";
-            const pulseRect = `<rect x="${(rx - 7).toFixed(1)}" y="${(ry - 7).toFixed(1)}" width="${(rw + 14).toFixed(1)}" height="${(rh + 14).toFixed(1)}" rx="24" fill="none" stroke="${color}" stroke-opacity="0.35" stroke-width="1.5"${pulseClass}/>`;
-            const hubRect = `<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" rx="18" fill="url(#${pfx}-hub-bg)" stroke="${color}" stroke-opacity="0.65" stroke-width="1.6"/>`;
-            upgradedBody = upgradedBody.replace(rectMatch[0], `${pulseRect}${hubRect}`);
-          } else {
-            const cardRect = `<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" rx="12" class="${pfx}-card"/>`;
-            const barH = Math.max(20, rh - 26);
-            const barY = ry + (rh - barH) / 2;
-            // States are compact, their label starts right at the edge: no bar for them
-            const accentBar = BARLESS_TYPES.has(diagramType)
-              ? ""
-              : `<rect x="${(rx + 10).toFixed(1)}" y="${barY.toFixed(1)}" width="5" height="${barH.toFixed(1)}" rx="2.5" fill="${color}"/>`;
-            upgradedBody = upgradedBody.replace(rectMatch[0], `${cardRect}${accentBar}`);
-          }
+        if (isHub) {
+          const pulseClass = animate ? ` class="${pfx}-pulse"` : "";
+          const pulseRect = `<rect x="${(rx - 7).toFixed(1)}" y="${(ry - 7).toFixed(1)}" width="${(rw + 14).toFixed(1)}" height="${(rh + 14).toFixed(1)}" rx="24" fill="none" stroke="${color}" stroke-opacity="0.35" stroke-width="1.5"${pulseClass}/>`;
+          const hubRect = `<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" rx="18" fill="url(#${pfx}-hub-bg)" stroke="${color}" stroke-opacity="0.65" stroke-width="1.6"/>`;
+          upgradedBody = upgradedBody.replace(rectMatch[0], `${pulseRect}${hubRect}`);
+        } else {
+          const cardRect = `<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" rx="12" class="${pfx}-card"/>`;
+          const barH = Math.max(20, rh - 26);
+          const barY = ry + (rh - barH) / 2;
+          // States are compact, their label starts right at the edge: no bar for them
+          const accentBar = BARLESS_TYPES.has(diagramType)
+            ? ""
+            : `<rect x="${(rx + 10).toFixed(1)}" y="${barY.toFixed(1)}" width="5" height="${barH.toFixed(1)}" rx="2.5" fill="${color}"/>`;
+          upgradedBody = upgradedBody.replace(rectMatch[0], `${cardRect}${accentBar}`);
         }
-
-        const hubClass = isHub ? ` ${pfx}-hub-node` : "";
-        return `<g class="pele-node${classes}${hubClass}" data-id="${nodeId}" transform="translate(${tx},${ty})">${upgradedBody}</g>`;
       }
-    );
+
+      const hubClass = isHub ? ` ${pfx}-hub-node` : "";
+      return `<g class="pele-node${classes}${hubClass}" data-id="${nodeId}" transform="translate(${tx},${ty})">${upgradedBody}</g>`;
+    });
   }
 
   // 2. Edges & animated packets
@@ -181,7 +173,7 @@ export function applyMotion(source: string, options: MotionOptions): Motion {
           depths.push(depth);
           const delay = mindmapDelay(depth, speed);
           return `<g class="pele-node${classes} ${pfx}-grow" data-id="${nodeId}" style="animation-delay:${delay}s"`;
-        }
+        },
       );
       let edgeIndex = 0;
       inner = inner.replace(/<path class="pele-edge" d="/g, () => {
@@ -198,10 +190,7 @@ export function applyMotion(source: string, options: MotionOptions): Motion {
       /<path class="pele-sankey-link" data-id="([^"]+)" d="M([^,]+),([^C]+)C([^,]+),([^ ]+) ([^,]+),([^ ]+) ([^,]+),([^L]+)L([^,]+),([^C]+)C([^,]+),([^ ]+) ([^,]+),([^ ]+) ([^,]+),([^Z]+)Z" fill="([^"]+)"/g;
 
     for (const link of inner.matchAll(sankeyRegex)) {
-      widest = Math.max(
-        widest,
-        Math.abs(Number.parseFloat(link[17] ?? "0") - Number.parseFloat(link[3] ?? "0"))
-      );
+      widest = Math.max(widest, Math.abs(Number.parseFloat(link[17] ?? "0") - Number.parseFloat(link[3] ?? "0")));
     }
     inner = inner.replace(
       sankeyRegex,
@@ -224,7 +213,7 @@ export function applyMotion(source: string, options: MotionOptions): Motion {
         _cy1bs: string,
         _x0bs: string,
         y0bs: string,
-        fillVal: string
+        fillVal: string,
       ) => {
         const idx = linkIdx++;
         const x0 = Number.parseFloat(x0s);
@@ -248,12 +237,12 @@ export function applyMotion(source: string, options: MotionOptions): Motion {
           for (let k = 0; k < count; k++) {
             const begin = -(offset + (k * dur) / count);
             packets.push(
-              `<circle r="${radius}" fill="${color}" fill-opacity="${k % 2 ? 0.65 : 0.92}"><animateMotion dur="${dur.toFixed(2)}s" begin="${begin.toFixed(2)}s" repeatCount="indefinite"><mpath href="#${pathId}"/></animateMotion></circle>`
+              `<circle r="${radius}" fill="${color}" fill-opacity="${k % 2 ? 0.65 : 0.92}"><animateMotion dur="${dur.toFixed(2)}s" begin="${begin.toFixed(2)}s" repeatCount="indefinite"><mpath href="#${pathId}"/></animateMotion></circle>`,
             );
           }
         }
         return full;
-      }
+      },
     );
   } else if (isGantt) {
     // Framed: color each task with cycling accents (done ones faded, critical ones
@@ -264,7 +253,8 @@ export function applyMotion(source: string, options: MotionOptions): Motion {
       (full, cls: string, tid: string, tag: string, attrs: string) => {
         const active = cls.includes("pele-active");
         const working = active && animate ? ` ${pfx}-working` : "";
-        if (!framed) return working ? full.replace(`class="pele-task${cls}"`, `class="pele-task${cls}${working}"`) : full;
+        if (!framed)
+          return working ? full.replace(`class="pele-task${cls}"`, `class="pele-task${cls}${working}"`) : full;
         if (cls.includes("pele-crit")) return full;
         const color = accent(taskIdx++);
         const done = cls.includes("pele-done");
@@ -274,7 +264,7 @@ export function applyMotion(source: string, options: MotionOptions): Motion {
             ? `fill="${color}" fill-opacity="0.25" stroke="${color}"`
             : `fill="${color}" stroke="${color}"`;
         return `<g class="pele-task${cls}${working}" data-id="${tid}"><${tag} ${attrs}${paint}`;
-      }
+      },
     );
 
     if (animate) {
@@ -293,7 +283,7 @@ export function applyMotion(source: string, options: MotionOptions): Motion {
             `<line x1="${xStart}" y1="${yTop - 4}" x2="${xStart}" y2="${yBot + 2}" stroke="${defaultAccent}" stroke-width="2" stroke-opacity="0.75"/>` +
             `<circle cx="${xStart}" cy="${yTop - 4}" r="3.5" fill="${defaultAccent}"/>` +
             `<animateTransform attributeName="transform" type="translate" from="0 0" to="${span} 0" dur="${sweepDur}s" begin="${begin}s" repeatCount="indefinite"/>` +
-            `</g>`
+            `</g>`,
         );
       }
     }
@@ -318,7 +308,7 @@ export function applyMotion(source: string, options: MotionOptions): Motion {
         const dur = (3.2 / speed).toFixed(2);
         const begin = (-0.9 / speed).toFixed(2);
         packets.push(
-          `<circle r="4.2" fill="${defaultAccent}"><animateMotion dur="${dur}s" begin="${begin}s" repeatCount="indefinite"><mpath href="#${axisId}"/></animateMotion></circle>`
+          `<circle r="4.2" fill="${defaultAccent}"><animateMotion dur="${dur}s" begin="${begin}s" repeatCount="indefinite"><mpath href="#${axisId}"/></animateMotion></circle>`,
         );
       }
     }
@@ -332,7 +322,7 @@ export function applyMotion(source: string, options: MotionOptions): Motion {
           const haloR = (Number.parseFloat(r) + 4.5).toFixed(1);
           const delay = ((dotIdx++ * 0.45) / speed).toFixed(2);
           return `${full}<circle cx="${cx}" cy="${cy}" r="${haloR}" fill="none" stroke="${color}" stroke-width="1.4" class="${pfx}-pulse" style="animation-delay:-${delay}s"/>`;
-        }
+        },
       );
     }
   } else if (isGitGraph) {
@@ -372,17 +362,16 @@ export function applyMotion(source: string, options: MotionOptions): Motion {
           const arrival = idx === 0 ? 0 : (idx - 1 + 0.88 - RELAY_LEAD) * RELAY_STEP;
           const delay = ((arrival - 0.06 * cycle) / speed).toFixed(2);
           return `${full}<circle cx="${cx}" cy="${cy}" r="${haloR}" fill="none" stroke="${color}" stroke-width="1.6" class="${pfx}-flash" style="animation-duration:${(cycle / speed).toFixed(2)}s;animation-delay:${delay}s"/>`;
-        }
+        },
       );
     }
   } else if (!isStructure) {
     // Flowchart (`pele-edge`), sequence (`pele-edge pele-message`), state (`pele-edge pele-transition`), …
-    const edgeRegex =
-      /<g class="(pele-edge[^"]*)" data-id="([^"]+)">\s*<path d="([^"]+)"([^>]*)\/>([\s\S]*?)<\/g>/g;
+    const edgeRegex = /<g class="(pele-edge[^"]*)" data-id="([^"]+)">\s*<path d="([^"]+)"([^>]*)\/>([\s\S]*?)<\/g>/g;
 
     const totalEdges = [...inner.matchAll(edgeRegex)].length;
     const sortedNodes = [...nodeColor.entries(), ...(panels?.clusterColor ?? [])].sort(
-      (a, b) => b[0].length - a[0].length
+      (a, b) => b[0].length - a[0].length,
     );
     const colorIds = new Set(sortedNodes.map(([nid]) => nid));
     const colored = new Set([...nodeColored, ...(panels?.clusterColor.keys() ?? [])]);
@@ -403,7 +392,7 @@ export function applyMotion(source: string, options: MotionOptions): Motion {
           // (a class, a panel) wins over one in the default color
           const both = exactEnds(ends, colorIds);
           const candidates = sortedNodes.filter(
-            ([nid]) => !nodeIsHub.has(nid) && (both ? both.includes(nid) : endsAt(ends, nid))
+            ([nid]) => !nodeIsHub.has(nid) && (both ? both.includes(nid) : endsAt(ends, nid)),
           );
           const end = (both && candidates.find(([nid]) => colored.has(nid))) || candidates[0];
           const matched = end !== undefined;
@@ -420,10 +409,10 @@ export function applyMotion(source: string, options: MotionOptions): Motion {
           } else {
             const baseDur = isThick ? 1.45 : isDotted ? 3.0 : 2.1 + (idx % 4) * 0.22;
             const dur = baseDur / speed;
-            const begin = -(((idx * 0.43) % 2.0 + 0.2) / speed);
+            const begin = -((((idx * 0.43) % 2.0) + 0.2) / speed);
             const radius = isThick ? "4.6" : isDotted ? "3.2" : "3.8";
             packets.push(
-              `<circle r="${radius}" fill="${color}"><animateMotion dur="${dur.toFixed(2)}s" begin="${begin.toFixed(2)}s" repeatCount="indefinite"><mpath href="#${pathId}"/></animateMotion></circle>`
+              `<circle r="${radius}" fill="${color}"><animateMotion dur="${dur.toFixed(2)}s" begin="${begin.toFixed(2)}s" repeatCount="indefinite"><mpath href="#${pathId}"/></animateMotion></circle>`,
             );
           }
         }
@@ -448,7 +437,7 @@ export function applyMotion(source: string, options: MotionOptions): Motion {
           styledRest,
           `</g>`,
         ].join("");
-      }
+      },
     );
   }
 
@@ -495,7 +484,7 @@ export function applyMotion(source: string, options: MotionOptions): Motion {
 function motionCss(
   pfx: string,
   speed: number,
-  { entrances, beat, mindmap }: { entrances: boolean; beat: boolean; mindmap: boolean }
+  { entrances, beat, mindmap }: { entrances: boolean; beat: boolean; mindmap: boolean },
 ): string {
   const dashDur = (1.8 / speed).toFixed(2);
   const pulseDur = (3.2 / speed).toFixed(2);
@@ -570,7 +559,7 @@ function relayPacket(
   total: number,
   color: string,
   speed: number,
-  radius: number
+  radius: number,
 ): string {
   const stepDur = RELAY_STEP / speed;
   const cycleDur = total * stepDur;

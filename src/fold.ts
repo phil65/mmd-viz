@@ -48,7 +48,7 @@ export function fold(
   source: string,
   type: string,
   folded: ReadonlySet<string> = new Set(),
-  options: FoldOptions = {}
+  options: FoldOptions = {},
 ): Folded | null {
   if (type === "treeView") return foldTree(source, folded, options);
   if (type === "class") return foldClasses(source, folded, options);

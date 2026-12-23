@@ -1,11 +1,4 @@
-export type StaticThemeName =
-  | "dark"
-  | "light"
-  | "tokyo-night"
-  | "catppuccin"
-  | "nord"
-  | "github-dark"
-  | "github-light";
+export type StaticThemeName = "dark" | "light" | "tokyo-night" | "catppuccin" | "nord" | "github-dark" | "github-light";
 
 export type ThemeName = StaticThemeName | "auto";
 

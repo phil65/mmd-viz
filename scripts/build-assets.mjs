@@ -1,4 +1,4 @@
-// Regenerates the README images in assets/ from assets/src (run: npm run assets)
+// Regenerates the README images in assets/ from assets/src (run: bun run assets)
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderAnimatedSvg, renderMindmapSvg } from "../dist/index.js";

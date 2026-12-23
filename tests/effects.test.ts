@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { renderAnimatedSvg } from "../src/index.js";
 
-const fx = (svg: string, kind: string) =>
-  (svg.match(new RegExp(`class="[^"]*\\bmmd-fx-${kind}\\b`, "g")) ?? []).length;
+const fx = (svg: string, kind: string) => (svg.match(new RegExp(`class="[^"]*\\bmmd-fx-${kind}\\b`, "g")) ?? []).length;
 const motions = (svg: string) => (svg.match(/<animateMotion/g) ?? []).length;
 
 describe("animations that fit the diagram type", () => {
@@ -12,7 +11,7 @@ describe("animations that fit the diagram type", () => {
     expect(motions(pie)).toBe(0);
 
     const xy = renderAnimatedSvg(
-      "xychart-beta\n  x-axis [a, b, c]\n  y-axis 0 --> 10\n  bar [2, 5, 8]\n  line [1, 4, 9]"
+      "xychart-beta\n  x-axis [a, b, c]\n  y-axis 0 --> 10\n  bar [2, 5, 8]\n  line [1, 4, 9]",
     );
     expect(fx(xy, "grow-y")).toBe(3);
     expect(fx(xy, "draw")).toBe(1);
@@ -41,7 +40,7 @@ describe("animations that fit the diagram type", () => {
   });
 
   it("replays git history in order, commits flashing as it reaches them", () => {
-    const svg = renderAnimatedSvg('gitGraph\n  commit\n  branch f\n  commit\n  checkout main\n  merge f');
+    const svg = renderAnimatedSvg("gitGraph\n  commit\n  branch f\n  commit\n  checkout main\n  merge f");
     expect(svg).toContain('keyPoints="0;1;1"');
     expect(svg).toContain("mmd-flash");
   });
@@ -62,7 +61,7 @@ describe("animations that fit the diagram type", () => {
 
   it("colors every gantt task and keeps labels readable", () => {
     const svg = renderAnimatedSvg(
-      "gantt\n  dateFormat YYYY-MM-DD\n  section S\n  A :done, a, 2026-01-01, 2d\n  B :active, b, after a, 2d\n  C :crit, c, after b, 1d"
+      "gantt\n  dateFormat YYYY-MM-DD\n  section S\n  A :done, a, 2026-01-01, 2d\n  B :active, b, after a, 2d\n  C :crit, c, after b, 1d",
     );
     expect(svg).toContain('fill-opacity="0.18"');
     expect(svg).toContain("mmd-working");
@@ -74,7 +73,7 @@ describe("animations that fit the diagram type", () => {
     const sources = [
       'pie\n  "a" : 1',
       "kanban\n  t[Todo]\n    a[A]",
-      "packet-beta\n  0-7: \"x\"",
+      'packet-beta\n  0-7: "x"',
       "treeView-beta\n  a\n    b",
       "venn-beta\n  set A\n  set B",
     ];

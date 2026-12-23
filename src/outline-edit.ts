@@ -186,13 +186,7 @@ function addition(
   line: number,
   id: string,
 ): OutlineEdit | undefined {
-  const next = checked(
-    before,
-    inserted(id, cleanInline(label)),
-    lines.toString(),
-    options,
-    { line, id },
-  );
+  const next = checked(before, inserted(id, cleanInline(label)), lines.toString(), options, { line, id });
   return next === undefined ? undefined : { markdown: next, id };
 }
 
@@ -280,11 +274,7 @@ export function addOutlineChild(
  * Removes a node with its branch (not the root). Where that would join its
  * neighbours, a blank line stays between them.
  */
-export function removeOutlineNode(
-  markdown: string,
-  id: string,
-  options: ParseOutlineOptions = {},
-): string {
+export function removeOutlineNode(markdown: string, id: string, options: ParseOutlineOptions = {}): string {
   const { root } = parseOutline(markdown, options);
   const node = findOutlineNode(root, id);
   const parentId = parentOutlineId(id);

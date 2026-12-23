@@ -36,7 +36,10 @@ const TITLE_RE = /<g class="pele-cluster-title" data-id="([^"]+)">([\s\S]*?)<\/g
 export function accentPanels(source: string, pfx: string): Panels {
   const panels: Panel[] = [];
   for (const m of source.matchAll(CLUSTER_RE)) {
-    const accent = (m[1] ?? "").trim().split(/\s+/).find((c) => c in ACCENT_PALETTE && c !== "hub");
+    const accent = (m[1] ?? "")
+      .trim()
+      .split(/\s+/)
+      .find((c) => c in ACCENT_PALETTE && c !== "hub");
     if (!accent) continue;
     const box = { x: num(m[3]), y: num(m[4]), w: num(m[5]), h: num(m[6]) };
     panels.push({ id: m[2] ?? "", color: ACCENT_PALETTE[accent] ?? "", box });
@@ -44,8 +47,7 @@ export function accentPanels(source: string, pfx: string): Panels {
   // Smallest first: the innermost container decides
   panels.sort((a, b) => a.box.w * a.box.h - b.box.w * b.box.h);
   const colorAt = (x: number, y: number) =>
-    panels.find(({ box }) => x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h)
-      ?.color;
+    panels.find(({ box }) => x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h)?.color;
   // An accented container passes its accent on to containers inside it that have none
   const inherit = new Map<string, string>();
   for (const m of source.matchAll(CLUSTER_RE)) {
@@ -77,7 +79,7 @@ export function accentPanels(source: string, pfx: string): Panels {
         `<rect x="${fmt(x + 14)}" y="${fmt(y - 1)}" width="24" height="3" rx="1.5" fill="${color}"/>`,
         label === undefined ? "" : labelAt(x, y, color, label),
       ].join("");
-    }
+    },
   );
   inner = inner.replace(TITLE_RE, (full, id: string, body: string) => {
     const color = clusterColor.get(id);
@@ -125,7 +127,7 @@ export function timelineCards(source: string, pfx: string): string {
     (full, attrs: string, body: string) => {
       const events = [
         ...body.matchAll(
-          /<g class="pele-node pele-event"><rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)" fill="([^"]+)"[^>]*\/>(<text[\s\S]*?<\/text>)<\/g>/g
+          /<g class="pele-node pele-event"><rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)" fill="([^"]+)"[^>]*\/>(<text[\s\S]*?<\/text>)<\/g>/g,
         ),
       ];
       const first = events[0];
@@ -152,11 +154,11 @@ export function timelineCards(source: string, pfx: string): string {
         const lead = i === 0 ? card : "";
         out = out.replace(
           event[0],
-          `${lead}<g class="pele-node pele-event"><circle cx="${fmt(ex + 11)}" cy="${fmt(dotY)}" r="3" fill="${color}"/>${textEl}</g>`
+          `${lead}<g class="pele-node pele-event"><circle cx="${fmt(ex + 11)}" cy="${fmt(dotY)}" r="3" fill="${color}"/>${textEl}</g>`,
         );
       }
       return `<g class="pele-node pele-period"${attrs}>${out}</g>`;
-    }
+    },
   );
 }
 

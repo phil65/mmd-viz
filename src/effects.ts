@@ -59,15 +59,18 @@ export function entranceCss(pfx: string, speed: number): string {
     "grow-x": "transform-box: fill-box; transform-origin: left;",
     draw: "stroke-dasharray: 1;",
   };
-  return ENTRANCES.map(
-    (kind) =>
-      `
+  return (
+    ENTRANCES.map(
+      (kind) =>
+        `
       .${pfx}-fx-${kind} { ${origin[kind] ?? ""} animation: ${pfx}-in-${kind} ${dur}s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
-      @keyframes ${pfx}-in-${kind} { ${rules[kind]} }`
-  ).join("") + `
+      @keyframes ${pfx}-in-${kind} { ${rules[kind]} }`,
+    ).join("") +
+    `
       @media (prefers-reduced-motion: reduce) {
         ${ENTRANCES.map((kind) => `.${pfx}-fx-${kind}`).join(", ")} { animation: none; }
-      }`;
+      }`
+  );
 }
 
 const OPEN_TAG = /<(g|path|rect|circle|ellipse|text|line|polygon|polyline)(\s[^>]*?)?(\/?)>/g;
@@ -84,13 +87,11 @@ function withEntrance(
   close: string,
   pfx: string,
   kind: Entrance,
-  delay: number
+  delay: number,
 ): string {
   let next = attrs;
   const cls = `${pfx}-fx-${kind}`;
-  next = /\sclass="/.test(next)
-    ? next.replace(/\sclass="([^"]*)"/, ` class="$1 ${cls}"`)
-    : `${next} class="${cls}"`;
+  next = /\sclass="/.test(next) ? next.replace(/\sclass="([^"]*)"/, ` class="$1 ${cls}"`) : `${next} class="${cls}"`;
   const style = `animation-delay:${delay.toFixed(2)}s`;
   next = /\sstyle="/.test(next)
     ? next.replace(/\sstyle="([^"]*)"/, (_m, s: string) => ` style="${s.replace(/;?$/, ";")}${style}"`)
@@ -113,7 +114,7 @@ export function stagger(inner: string, rules: EntranceRule[], ctx: EffectContext
   return inner.replace(OPEN_TAG, (tag, name: string, attrs = "", close: string) => {
     const classes = classesOf(attrs);
     const at = rules.findIndex((rule) =>
-      typeof rule.match === "string" ? classes.includes(rule.match) : rule.match(name, classes, attrs)
+      typeof rule.match === "string" ? classes.includes(rule.match) : rule.match(name, classes, attrs),
     );
     const rule = rules[at];
     if (!rule) return tag;
@@ -123,11 +124,7 @@ export function stagger(inner: string, rules: EntranceRule[], ctx: EffectContext
 }
 
 /** Applies `fn` to the inside of every element that opens with `opener` (balanced `<g>`s). */
-export function withinGroups(
-  inner: string,
-  opener: RegExp,
-  fn: (body: string, index: number) => string
-): string {
+export function withinGroups(inner: string, opener: RegExp, fn: (body: string, index: number) => string): string {
   let out = "";
   let rest = inner;
   let index = 0;
@@ -153,11 +150,13 @@ export function withinGroups(
 }
 
 /** Every element is a `<g>`, `<path>`, … tag: the step a staggered rule uses. */
-export const every = (step = STEP, start = 0) => (index: number) => start + index * step;
+export const every =
+  (step = STEP, start = 0) =>
+  (index: number) =>
+    start + index * step;
 
 /** Paths inside `g.pele-edges` / `g.pele-edge` groups that aren't arrowheads. */
-const edgeLine = (name: string, classes: string[]) =>
-  name === "path" && !classes.includes("pele-marker");
+const edgeLine = (name: string, classes: string[]) => name === "path" && !classes.includes("pele-marker");
 
 /**
  * Entities first, then their relations drawn: class, ER, requirement and
@@ -172,7 +171,7 @@ export function buildStructure(inner: string, ctx: EffectContext): string {
       { match: "pele-node", kind: "rise", delay: every() },
       { match: "pele-edge-label", kind: "fade", delay: every(STEP, edgesStart + 0.4) },
     ],
-    ctx
+    ctx,
   );
   out = withinGroups(out, /<g class="pele-edge\b[^"]*"[^>]*>/, (body, index) =>
     stagger(
@@ -181,8 +180,8 @@ export function buildStructure(inner: string, ctx: EffectContext): string {
         { match: edgeLine, kind: "draw", delay: () => edgesStart + index * STEP },
         { match: "pele-marker", kind: "fade", delay: () => edgesStart + index * STEP + 0.4 },
       ],
-      ctx
-    )
+      ctx,
+    ),
   );
   return out;
 }
@@ -203,12 +202,16 @@ export function buildUp(type: string, inner: string, ctx: EffectContext): string
           { match: "pele-legend-item", kind: "fade", delay: every(STEP, 0.3) },
           { match: (name, c) => name === "g" && c.includes("pele-slice-labels"), kind: "fade", delay: () => 0.8 },
         ],
-        ctx
+        ctx,
       );
     case "xychart": {
       let series = 0;
       return withinGroups(
-        stagger(inner, [{ match: (n, c) => n === "path" && c.includes("pele-line"), kind: "draw", delay: () => 0.5 }], ctx),
+        stagger(
+          inner,
+          [{ match: (n, c) => n === "path" && c.includes("pele-line"), kind: "draw", delay: () => 0.5 }],
+          ctx,
+        ),
         /<g class="pele-series pele-(bars|line)"[^>]*>/,
         (body) => {
           const offset = 0.15 * series++;
@@ -219,9 +222,9 @@ export function buildUp(type: string, inner: string, ctx: EffectContext): string
               { match: (name) => name === "path", kind: "draw", delay: () => 0.45 + offset },
               { match: (name) => name === "circle", kind: "pop", delay: every(0.08, 0.7 + offset) },
             ],
-            ctx
+            ctx,
           );
-        }
+        },
       );
     }
     case "radar":
@@ -231,7 +234,7 @@ export function buildUp(type: string, inner: string, ctx: EffectContext): string
           { match: "pele-curve", kind: "bloom", delay: every(0.25) },
           { match: "pele-legend-item", kind: "fade", delay: every(STEP, 0.3) },
         ],
-        ctx
+        ctx,
       );
     case "quadrantChart":
       return stagger(
@@ -241,7 +244,7 @@ export function buildUp(type: string, inner: string, ctx: EffectContext): string
           { match: "pele-point", kind: "pop", delay: every(STEP, 0.4) },
           { match: (n, c) => n === "g" && c.includes("pele-point-labels"), kind: "fade", delay: () => 0.8 },
         ],
-        ctx
+        ctx,
       );
     case "treemap":
       return stagger(
@@ -250,7 +253,7 @@ export function buildUp(type: string, inner: string, ctx: EffectContext): string
           { match: "pele-section", kind: "fade", delay: every(0.15) },
           { match: "pele-leaf", kind: "pop", delay: every(0.1, 0.2) },
         ],
-        ctx
+        ctx,
       );
     case "venn":
       return stagger(
@@ -259,11 +262,11 @@ export function buildUp(type: string, inner: string, ctx: EffectContext): string
           { match: "pele-venn-set", kind: "pop", delay: every(0.25) },
           { match: "pele-venn-region", kind: "fade", delay: every(STEP, 0.6) },
         ],
-        ctx
+        ctx,
       );
     case "kanban":
       return withinGroups(inner, /<g class="pele-cluster pele-column"[^>]*>/, (body, column) =>
-        stagger(body, [{ match: "pele-card", kind: "rise", delay: every(0.1, 0.15 + column * 0.18) }], ctx)
+        stagger(body, [{ match: "pele-card", kind: "rise", delay: every(0.1, 0.15 + column * 0.18) }], ctx),
       );
     case "packet":
       return stagger(inner, [{ match: "pele-node", kind: "grow-x", delay: every(0.14) }], ctx);
@@ -274,7 +277,7 @@ export function buildUp(type: string, inner: string, ctx: EffectContext): string
           { match: "pele-node", kind: "rise", delay: every(0.09) },
           { match: "pele-tree-guides", kind: "fade", delay: () => 0.2 },
         ],
-        ctx
+        ctx,
       );
     case "cynefin":
       return stagger(
@@ -284,7 +287,7 @@ export function buildUp(type: string, inner: string, ctx: EffectContext): string
           { match: "pele-cynefin-cliff", kind: "draw", delay: () => 0.6 },
           { match: "pele-node", kind: "rise", delay: every(0.07, 0.6) },
         ],
-        ctx
+        ctx,
       );
     case "info":
       return stagger(inner, [{ match: "pele-version", kind: "rise", delay: () => 0 }], ctx);
@@ -304,18 +307,15 @@ const dur = (seconds: number, speed: number) => (seconds / speed).toFixed(2);
 export function animateJourney(inner: string, ctx: EffectContext, color: string): string {
   const id = `${ctx.pfx}-journey`;
   const walk = dur(6, ctx.speed);
-  const lined = inner.replace(
-    /<path class="pele-edge" d="([^"]+)"([^>]*)\/>/,
-    (_full, d: string, attrs: string) => {
-      ctx.defs.push(`<path id="${id}" d="${d}"/>`);
-      const rest = attrs.replace(/\sstroke="[^"]*"/, "");
-      return (
-        `<path class="pele-edge" d="${d}"${rest} stroke="${color}" stroke-width="2.4"/>` +
-        `<circle class="${ctx.pfx}-smil" r="5.5" fill="${color}" stroke="#fff" stroke-opacity="0.6" stroke-width="1.5">` +
-        `<animateMotion dur="${walk}s" begin="0s" repeatCount="indefinite" calcMode="linear"><mpath href="#${id}"/></animateMotion></circle>`
-      );
-    }
-  );
+  const lined = inner.replace(/<path class="pele-edge" d="([^"]+)"([^>]*)\/>/, (_full, d: string, attrs: string) => {
+    ctx.defs.push(`<path id="${id}" d="${d}"/>`);
+    const rest = attrs.replace(/\sstroke="[^"]*"/, "");
+    return (
+      `<path class="pele-edge" d="${d}"${rest} stroke="${color}" stroke-width="2.4"/>` +
+      `<circle class="${ctx.pfx}-smil" r="5.5" fill="${color}" stroke="#fff" stroke-opacity="0.6" stroke-width="1.5">` +
+      `<animateMotion dur="${walk}s" begin="0s" repeatCount="indefinite" calcMode="linear"><mpath href="#${id}"/></animateMotion></circle>`
+    );
+  });
   return stagger(
     lined,
     [
@@ -323,7 +323,7 @@ export function animateJourney(inner: string, ctx: EffectContext, color: string)
       { match: "pele-face", kind: "pop", delay: every(0.18, 0.5) },
       { match: (n, c) => n === "path" && c.includes("pele-edge"), kind: "draw", delay: () => 0.4 },
     ],
-    ctx
+    ctx,
   );
 }
 
@@ -339,7 +339,8 @@ export function animateRailroad(inner: string, ctx: EffectContext, color: string
     const index = rule++;
     let next = body.replace(
       /<path class="pele-edge pele-track" d="([^"]+)"([^>]*)\/>/,
-      (full, d: string) => `${full}<path d="${d}" stroke="${color}" stroke-width="2.2" fill="none" class="${ctx.pfx}-flow"/>`
+      (full, d: string) =>
+        `${full}<path d="${d}" stroke="${color}" stroke-width="2.2" fill="none" class="${ctx.pfx}-flow"/>`,
     );
     if (start?.[1] && start[2] && end?.[1]) {
       const id = `${ctx.pfx}-rail-${index}`;
@@ -370,12 +371,9 @@ export function animateIshikawa(inner: string, ctx: EffectContext, colors: reado
       const color = colors[index % colors.length] ?? "#38BDF8";
       const begin = dur(-index * (cycle / 3.3), ctx.speed);
       return `${full}<circle class="${ctx.pfx}-smil" r="3.8" fill="${color}"><animateMotion dur="${dur(cycle, ctx.speed)}s" begin="${begin}s" repeatCount="indefinite"><mpath href="#${id}"/></animateMotion></circle>`;
-    }
+    },
   );
-  return flowing.replace(
-    /<g class="pele-ishikawa-head([^"]*)"/,
-    `<g class="pele-ishikawa-head$1 ${ctx.pfx}-beat"`
-  );
+  return flowing.replace(/<g class="pele-ishikawa-head([^"]*)"/, `<g class="pele-ishikawa-head$1 ${ctx.pfx}-beat"`);
 }
 
 /** A gentle heartbeat for what everything flows into (the Ishikawa effect). */

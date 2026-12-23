@@ -249,10 +249,9 @@ function boxIn(svg: SVGSVGElement, el: SVGGraphicsElement): Box | null {
   if (!toSvg || !own) return null;
   const matrix = toSvg.multiply(own);
   const b = el.getBBox();
-  const corners = [
-    new DOMPoint(b.x, b.y),
-    new DOMPoint(b.x + b.width, b.y + b.height),
-  ].map((p) => p.matrixTransform(matrix));
+  const corners = [new DOMPoint(b.x, b.y), new DOMPoint(b.x + b.width, b.y + b.height)].map((p) =>
+    p.matrixTransform(matrix),
+  );
   const [a, c] = corners as [DOMPoint, DOMPoint];
   return { x: Math.min(a.x, c.x), y: Math.min(a.y, c.y), width: Math.abs(c.x - a.x), height: Math.abs(c.y - a.y) };
 }
@@ -265,10 +264,7 @@ function endsOf(svg: SVGSVGElement, path: SVGPathElement): [Point, Point] | null
   const length = path.getTotalLength();
   const start = path.getPointAtLength(0);
   const end = path.getPointAtLength(length);
-  return [
-    new DOMPoint(start.x, start.y).matrixTransform(matrix),
-    new DOMPoint(end.x, end.y).matrixTransform(matrix),
-  ];
+  return [new DOMPoint(start.x, start.y).matrixTransform(matrix), new DOMPoint(end.x, end.y).matrixTransform(matrix)];
 }
 
 function middleOf(svg: SVGSVGElement, path: SVGPathElement): Point | null {
@@ -281,10 +277,7 @@ function middleOf(svg: SVGSVGElement, path: SVGPathElement): Point | null {
 
 /** Makes a drawn diagram interactive. */
 export function interactive(svg: SVGSVGElement, options: InteractiveOptions = {}): Interactive {
-  const type =
-    options.type ??
-    [...svg.classList].find((name) => name.startsWith("pele-"))?.slice("pele-".length) ??
-    "";
+  const type = options.type ?? [...svg.classList].find((name) => name.startsWith("pele-"))?.slice("pele-".length) ?? "";
   if (REACHES.has(type)) svg.classList.add(STATES);
   if (type === "xychart") svg.classList.add(SERIES);
   const style = document.createElementNS("http://www.w3.org/2000/svg", "style");
@@ -299,7 +292,8 @@ export function interactive(svg: SVGSVGElement, options: InteractiveOptions = {}
   const edges = [...svg.querySelectorAll<SVGGElement>("g.pele-edge")];
 
   // Quadrant chart points, and which label is whose (from where pele put them)
-  const points = type === "quadrantChart" ? [...svg.querySelectorAll<SVGCircleElement>("circle.pele-point[data-id]")] : [];
+  const points =
+    type === "quadrantChart" ? [...svg.querySelectorAll<SVGCircleElement>("circle.pele-point[data-id]")] : [];
   const pointLabels = points.length > 0 ? [...svg.querySelectorAll<SVGTextElement>(POINT_LABEL)] : [];
   const labelOwners = new Map<Element, SVGCircleElement>();
   const at = (el: Element) => {
@@ -308,7 +302,7 @@ export function interactive(svg: SVGSVGElement, options: InteractiveOptions = {}
   };
   const pairs = pairLabels(
     points.map((point) => ({ id: point.dataset.id ?? "", x: point.cx.baseVal.value, y: point.cy.baseVal.value })),
-    pointLabels.map((label) => ({ id: label.textContent ?? "", ...at(label) }))
+    pointLabels.map((label) => ({ id: label.textContent ?? "", ...at(label) })),
   );
   pairs.forEach((index, label) => {
     const point = points[index];
@@ -342,9 +336,7 @@ export function interactive(svg: SVGSVGElement, options: InteractiveOptions = {}
     }
     const edgeEnds = edgePaths.map((path) => {
       const ends = path ? endsOf(svg, path) : null;
-      return ends
-        ? ([nearestBox(ends[0], boxes), nearestBox(ends[1], boxes)] as const)
-        : ([null, null] as const);
+      return ends ? ([nearestBox(ends[0], boxes), nearestBox(ends[1], boxes)] as const) : ([null, null] as const);
     });
     // Each label belongs to the edge whose middle is nearest (not every edge has one)
     const labels = new Map<number, SVGGElement>();

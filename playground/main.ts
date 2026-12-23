@@ -5,8 +5,7 @@ import { type Interactive, interactive } from "../src/interactive.js";
 import { PRESETS } from "./presets.js";
 
 /** Not Mermaid but a Markdown outline (headings or list items): drawn as a mind map. */
-const isOutline = (text: string) =>
-  detectType(text) === null && /^\s*(#{1,6}\s|[-*+]\s|\d+[.)]\s)/m.test(text);
+const isOutline = (text: string) => detectType(text) === null && /^\s*(#{1,6}\s|[-*+]\s|\d+[.)]\s)/m.test(text);
 
 const presetEl = document.getElementById("preset") as HTMLSelectElement;
 const themeEl = document.getElementById("theme") as HTMLSelectElement;

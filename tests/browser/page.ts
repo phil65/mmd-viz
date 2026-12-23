@@ -10,7 +10,8 @@ const SOURCES: Record<string, string> = {
   flowchart: "flowchart LR\n  a[A] --> hub[Hub]\n  b[B] --> hub\n  hub --> c[C]\n  d[D] --> e[E]",
   state: "stateDiagram-v2\n  [*] --> Idle\n  Idle --> Busy: go\n  Busy --> Done: finish",
   sequence: "sequenceDiagram\n  A->>B: one\n  B->>C: two\n  C-->>A: three",
-  gitGraph: 'gitGraph\n  commit id: "a"\n  branch feat\n  checkout feat\n  commit id: "b"\n  checkout main\n  merge feat',
+  gitGraph:
+    'gitGraph\n  commit id: "a"\n  branch feat\n  checkout feat\n  commit id: "b"\n  checkout main\n  merge feat',
   sankey: "sankey-beta\n  A,B,10\n  B,C,6\n  B,D,4\n  X,D,3",
   subgraphs: "flowchart LR\n  u --> api\n  subgraph backend [Backend]\n    api --> db\n  end",
   // Points close together (labels overlap), a name twice, one point styled to keep its label

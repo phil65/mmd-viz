@@ -30,7 +30,7 @@ describe("sankey flows", () => {
   it("follows the flows through a node up- and downstream", () => {
     const through = flowThrough("Planner", links);
     expect([...through].sort()).toEqual(
-      ["Coder", "Planner", "Planner->Coder", "Planner->Research", "Prompt", "Prompt->Planner", "Research"].sort()
+      ["Coder", "Planner", "Planner->Coder", "Planner->Research", "Prompt", "Prompt->Planner", "Research"].sort(),
     );
     expect(through.has("Prompt->Direct")).toBe(false);
     expect(through.has("Other->Coder")).toBe(false);
@@ -75,7 +75,12 @@ describe("quadrant chart points", () => {
       { id: "A", x: 0, y: 0 },
       { id: "B", x: 100, y: 0 },
     ];
-    expect(pairLabels(points, [{ id: "B…", x: 100, y: 20 }, { id: "A", x: 0, y: 20 }])).toEqual([1, 0]);
+    expect(
+      pairLabels(points, [
+        { id: "B…", x: 100, y: 20 },
+        { id: "A", x: 0, y: 20 },
+      ]),
+    ).toEqual([1, 0]);
     expect(pairLabels(points, [])).toEqual([]);
   });
 });

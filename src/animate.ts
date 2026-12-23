@@ -17,10 +17,7 @@ import { THEMES, type AnimateOptions, type ThemePalette } from "./themes.js";
  * - `<br/>` in node labels creates a bold primary title + muted secondary subtitle.
  * - `==>` (thick) and `-.->` (dotted) edges adjust wire weight and packet speed.
  */
-export function renderAnimatedSvg(
-  mermaidSource: string | DiagramModel,
-  options: AnimateOptions = {}
-): string {
+export function renderAnimatedSvg(mermaidSource: string | DiagramModel, options: AnimateOptions = {}): string {
   const themeName = options.theme ?? "dark";
   const isAuto = themeName === "auto";
   const palette: ThemePalette = isAuto ? THEMES.dark : THEMES[themeName];
@@ -66,9 +63,7 @@ export function renderAnimatedSvg(
     ? `<text x="${totalW / 2}" y="42" text-anchor="middle" class="${pfx}-title">${escapeXml(options.title)}</text>`
     : "";
 
-  const footerPillWidth = options.footer
-    ? Math.min(totalW - 64, Math.max(300, options.footer.length * 7.8 + 48))
-    : 0;
+  const footerPillWidth = options.footer ? Math.min(totalW - 64, Math.max(300, options.footer.length * 7.8 + 48)) : 0;
 
   const footerEl = options.footer
     ? [
@@ -182,9 +177,5 @@ ${backgroundEls}
 }
 
 function escapeXml(text: string): string {
-  return text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
+  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 }

@@ -1,9 +1,5 @@
 import { renderAnimatedSvg } from "./animate.js";
-import {
-  markdownToMindmap,
-  type MindmapModelOptions,
-  type ParseOutlineOptions,
-} from "./mindmap.js";
+import { markdownToMindmap, type MindmapModelOptions, type ParseOutlineOptions } from "./mindmap.js";
 import type { AnimateOptions } from "./themes.js";
 
 /**
