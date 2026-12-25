@@ -40,6 +40,25 @@ describe("fold treeView", () => {
     const folded = fold(TREE, "treeView", new Set(["L1", "L2"]))!;
     expect(drawnIds(folded.source)).toEqual(["src (+4)", "docs", "index.ts", "package.json"]);
   });
+
+  it("keeps folded count inside quotes for quoted treeView entries", () => {
+    const quoted = 'treeView-beta\n  "src"\n    "a.ts"\n    "b.ts"\n  "docs"\n    "index.md"';
+    const folded = fold(quoted, "treeView", new Set(["L1"]))!;
+    expect(folded.source).toBe('treeView-beta\n  "src (+2)"\n  "docs"\n    "index.md"');
+    expect(drawnIds(folded.source)).toEqual(["src (+2)", "docs", "index.md"]);
+    expect(folded.keyAt(1, "docs")).toBe("L4");
+
+    // Custom treeLabel receives the unquoted name
+    let seen = "";
+    const custom = fold(quoted, "treeView", new Set(["L1"]), {
+      treeLabel: (text, n) => {
+        seen = text;
+        return `${text} [${n}]`;
+      },
+    })!;
+    expect(seen).toBe("src");
+    expect(drawnIds(custom.source)[0]).toBe("src [2]");
+  });
 });
 
 const CLASSES = `classDiagram
@@ -138,5 +157,21 @@ describe("fold flowchart subgraphs", () => {
     const items = drawn(fold(FLOW, "flowchart", new Set(["store", "backend"]))!.model);
     expect(items).toContain("node:backend");
     expect(items).not.toContain("node:store");
+  });
+
+  it("rewrites edges targeting a nested subgraph inside a folded subgraph without leaving a stray node", () => {
+    const src = `flowchart LR
+  x --> inn
+  subgraph out [Outer]
+    subgraph inn [Inner]
+      a --> b
+    end
+    c
+  end
+  inn --> c`;
+    const folded = fold(src, "flowchart", new Set(["out"]))!;
+    const items = drawn(folded.model);
+    expect(items.filter((i) => !i.startsWith("edge:"))).toEqual(["node:x", "node:out"]);
+    expect(items.filter((i) => i.startsWith("edge:"))).toHaveLength(1);
   });
 });

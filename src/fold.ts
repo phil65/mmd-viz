@@ -98,6 +98,19 @@ function foldFlowchart(source: string, folded: ReadonlySet<string>, options: Fol
     }
     return nodes;
   };
+  // Ids of all subgraphs nested inside `subgraph`
+  const nestedSubgraphs = (subgraph: FlowSubgraph, seen = new Set<string>()): Set<string> => {
+    const ids = new Set<string>();
+    for (const id of subgraph.nodes) {
+      const nested = byId.get(id);
+      if (nested && !seen.has(id)) {
+        seen.add(id);
+        ids.add(id);
+        for (const sub of nestedSubgraphs(nested, seen)) ids.add(sub);
+      }
+    }
+    return ids;
+  };
   const foldable = new Map<string, number>();
   for (const subgraph of model.subgraphs) foldable.set(subgraph.id, inside(subgraph).size);
 
@@ -110,10 +123,15 @@ function foldFlowchart(source: string, folded: ReadonlySet<string>, options: Fol
   for (const subgraph of toFold) {
     hiddenSubgraphs.add(subgraph.id);
     const nodes = inside(subgraph);
-    if ([...nodes].some((node) => owner.has(node))) continue;
+    if (owner.has(subgraph.id) || [...nodes].some((node) => owner.has(node))) continue;
     for (const node of nodes) {
       owner.set(node, subgraph.id);
       model.nodes.delete(node);
+    }
+    for (const nestedId of nestedSubgraphs(subgraph)) {
+      hiddenSubgraphs.add(nestedId);
+      owner.set(nestedId, subgraph.id);
+      model.nodes.delete(nestedId);
     }
     model.nodes.set(subgraph.id, {
       id: subgraph.id,
@@ -148,7 +166,7 @@ function foldFlowchart(source: string, folded: ReadonlySet<string>, options: Fol
       .filter((subgraph) => !hiddenSubgraphs.has(subgraph.id))
       .map((subgraph) => ({
         ...subgraph,
-        nodes: subgraph.nodes.filter((id) => model.nodes.has(id) || byId.has(id)),
+        nodes: subgraph.nodes.filter((id) => model.nodes.has(id) || (byId.has(id) && !hiddenSubgraphs.has(id))),
       }));
     model.subgraphLookup = new Map(model.subgraphs.map((subgraph) => [subgraph.id, subgraph]));
     model.edgeById = new Map(model.edges.flatMap((edge) => (edge.id ? [[edge.id, edge] as const] : [])));
@@ -203,11 +221,19 @@ function foldTree(source: string, folded: ReadonlySet<string>, options: FoldOpti
     const hidden = descendants.get(index);
     if (hidden !== undefined && folded.has(`L${index}`)) {
       skipBelow = indentOf(line);
-      // A label goes before any `:::class` or trailing comment the entry has
-      const at = line.search(/\s*(:::|%%)/);
-      const [text, rest] = at >= 0 ? [line.slice(0, at), line.slice(at)] : [line, ""];
-      const indent = /^[ \t]*/.exec(text)?.[0] ?? "";
-      out.push(`${indent}${label(text.trim(), hidden)}${rest}`);
+      // A label goes inside quotes if the entry is quoted, and before any `:::class` or trailing comment
+      const indent = /^[ \t]*/.exec(line)?.[0] ?? "";
+      const body = line.slice(indent.length);
+      const quoted = /^("([^"]*)"|'([^']*)')([\s\S]*)$/.exec(body);
+      if (quoted) {
+        const quote = body[0];
+        const name = quoted[2] ?? quoted[3] ?? "";
+        out.push(`${indent}${quote}${label(name, hidden)}${quote}${quoted[4] ?? ""}`);
+      } else {
+        const at = line.search(/\s*(:::|%%)/);
+        const [text, rest] = at >= 0 ? [line.slice(0, at), line.slice(at)] : [line, ""];
+        out.push(`${indent}${label(text.trim(), hidden)}${rest}`);
+      }
     } else {
       out.push(line);
     }
