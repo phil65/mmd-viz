@@ -84,11 +84,12 @@ export interface MindmapModelOptions {
   foldedLabel?: (content: string, hiddenCount: number) => string;
 }
 
-const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+const FENCE_OPEN = /^([ \t]*)(`{3,}|~{3,})(.*)$/;
 const HEADING = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/;
 const LIST_ITEM = /^([ \t]*)(?:[-*+]|\d{1,9}[.)])(?:[ \t]+(.*))?$/;
 const THEMATIC_BREAK = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 const FOLD_COMMENT = /<!--\s*markmap:\s*(fold|foldAll)\s*-->/gi;
+const SINGLE_FOLD_COMMENT = /^<!--\s*markmap:\s*(?:fold|foldAll)\s*-->$/i;
 
 interface Draft {
   content: string;
@@ -147,9 +148,98 @@ function indentWidth(whitespace: string): number {
   return width;
 }
 
+/** Finds the end index (exclusive) of a CommonMark inline code span starting at `start`, or -1. */
+function findCodeSpanEnd(text: string, start: number): number {
+  let openEnd = start;
+  while (openEnd < text.length && text[openEnd] === "`") openEnd++;
+  const ticks = openEnd - start;
+  let j = openEnd;
+  while (j < text.length) {
+    if (text[j] !== "`") {
+      j++;
+      continue;
+    }
+    let runEnd = j;
+    while (runEnd < text.length && text[runEnd] === "`") runEnd++;
+    if (runEnd - j === ticks) return runEnd;
+    j = runEnd;
+  }
+  return -1;
+}
+
+/**
+ * Strips non-markmap HTML comments from a single line, tracking multi-line
+ * comments across lines while leaving inline code spans and markmap fold
+ * comments intact.
+ */
+function stripHtmlComments(
+  line: string,
+  inComment: boolean,
+): { text: string; inComment: boolean; hadComment: boolean } {
+  let out = "";
+  let i = 0;
+  let inside = inComment;
+  let hadComment = inComment;
+  while (i < line.length) {
+    if (inside) {
+      const close = line.indexOf("-->", i);
+      if (close < 0) return { text: out, inComment: true, hadComment: true };
+      inside = false;
+      i = close + 3;
+      continue;
+    }
+    if (line[i] === "`") {
+      const spanEnd = findCodeSpanEnd(line, i);
+      if (spanEnd !== -1) {
+        out += line.slice(i, spanEnd);
+        i = spanEnd;
+        continue;
+      }
+      while (i < line.length && line[i] === "`") out += line[i++];
+      continue;
+    }
+    if (line.startsWith("<!--", i)) {
+      const close = line.indexOf("-->", i + 4);
+      if (close < 0) return { text: out, inComment: true, hadComment: true };
+      const comment = line.slice(i, close + 3);
+      if (SINGLE_FOLD_COMMENT.test(comment)) {
+        out += comment;
+      } else {
+        hadComment = true;
+      }
+      i = close + 3;
+      continue;
+    }
+    out += line[i++];
+  }
+  return { text: out, inComment: inside, hadComment };
+}
+
 /** Inline Markdown pele can draw: links and images become their text, HTML goes. */
 export function cleanInline(text: string): string {
-  return text
+  // Mask inline code spans so tags, links and comments inside backticks stay literal
+  const spans: string[] = [];
+  let mark = "\uE000";
+  while (text.includes(mark)) mark += "\uE000";
+
+  let masked = "";
+  let i = 0;
+  while (i < text.length) {
+    if (text[i] === "`") {
+      const spanEnd = findCodeSpanEnd(text, i);
+      if (spanEnd !== -1) {
+        const idx = spans.push(text.slice(i, spanEnd)) - 1;
+        masked += `${mark}${idx}${mark}`;
+        i = spanEnd;
+        continue;
+      }
+      while (i < text.length && text[i] === "`") masked += text[i++];
+      continue;
+    }
+    masked += text[i++];
+  }
+
+  const cleaned = masked
     .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
@@ -159,6 +249,9 @@ export function cleanInline(text: string): string {
     .replace(/^\[[xX]\][ \t]+/, "☑ ")
     .replace(/[ \t]+/g, " ")
     .trim();
+
+  if (spans.length === 0) return cleaned;
+  return cleaned.replace(new RegExp(`${mark}(\\d+)${mark}`, "g"), (_m, idx: string) => spans[Number(idx)] ?? "");
 }
 
 /**
@@ -171,12 +264,13 @@ export function parseOutline(markdown: string, options: ParseOutlineOptions = {}
   const top = newDraft(null);
   // Open headings, each with the level it was written at.
   const headings: Array<{ level: number; node: Draft }> = [];
-  // Open list items under the innermost heading, with their indentation.
-  let items: Array<{ indent: number; node: Draft }> = [];
+  // Open list items under the innermost heading, with their marker and content columns.
+  let items: Array<{ indent: number; contentIndent: number; node: Draft }> = [];
   // What a continuation line or paragraph line appends to.
   let open: Draft | null = null;
   let openIsItem = false;
-  let fence: string | null = null;
+  let fence: { char: "`" | "~"; length: number; maxCloseIndent: number } | null = null;
+  let inComment = false;
   // Whose branch a code block's lines are part of
   let fenceOwner: Draft = top;
   let lineNo = offset - 1;
@@ -190,6 +284,13 @@ export function parseOutline(markdown: string, options: ParseOutlineOptions = {}
       if (entry && entry.indent < indent) return entry.node;
     }
     return parent();
+  };
+  const containerIndentFor = (lineIndent: number): number => {
+    for (let at = items.length - 1; at >= 0; at--) {
+      const entry = items[at];
+      if (entry && entry.indent < lineIndent) return entry.contentIndent;
+    }
+    return 0;
   };
   // The line belongs to this node's branch, and to its ancestors'.
   const touch = (node: Draft | null) => {
@@ -211,24 +312,47 @@ export function parseOutline(markdown: string, options: ParseOutlineOptions = {}
     return node;
   };
 
-  for (const line of body.split(/\r?\n/)) {
+  for (const rawLine of body.split(/\r?\n/)) {
     lineNo++;
+    const rawLeading = /^[ \t]*/.exec(rawLine)?.[0] ?? "";
+    const rawIndent = indentWidth(rawLeading);
     if (fence !== null) {
       touch(fenceOwner);
-      if (line.trimStart().startsWith(fence)) fence = null;
+      const rest = rawLine.slice(rawLeading.length);
+      if (
+        rawIndent <= fence.maxCloseIndent &&
+        rest.length >= fence.length &&
+        rest[0] === fence.char &&
+        new RegExp(`^${fence.char}{${fence.length},}[ \\t]*$`).test(rest)
+      ) {
+        fence = null;
+      }
       continue;
     }
-    const fenceOpen = FENCE.exec(line);
-    if (fenceOpen) {
-      fence = fenceOpen[1] ?? "```";
-      open = null;
-      fenceOwner = blockOwner(line);
-      touch(fenceOwner);
-      continue;
+    if (!inComment) {
+      const fenceOpen = FENCE_OPEN.exec(rawLine);
+      if (fenceOpen) {
+        const marker = fenceOpen[2] ?? "```";
+        const char = marker[0] as "`" | "~";
+        const info = (fenceOpen[3] ?? "").trim();
+        const containerIndent = containerIndentFor(rawIndent);
+        if (rawIndent <= containerIndent + 3 && !(char === "`" && info.includes("`"))) {
+          fence = { char, length: marker.length, maxCloseIndent: Math.max(rawIndent, containerIndent + 3) };
+          open = null;
+          fenceOwner = blockOwner(rawLine);
+          touch(fenceOwner);
+          continue;
+        }
+      }
     }
+
+    const stripped = stripHtmlComments(rawLine, inComment);
+    inComment = stripped.inComment;
+    const line = stripped.text;
     if (!line.trim()) {
-      // A blank line ends a paragraph; a list item may still continue (indented).
+      // A blank line or comment-only line ends a paragraph; a list item may still continue (indented).
       if (!openIsItem) open = null;
+      if (stripped.hadComment) touch(blockOwner(rawLine));
       continue;
     }
 
@@ -258,7 +382,7 @@ export function parseOutline(markdown: string, options: ParseOutlineOptions = {}
       const content = item[2] ?? "";
       const prefix = line.slice(0, line.length - content.length).replace(/[ \t]*$/, " ");
       const node = add(items.at(-1)?.node ?? parent(), content, "item", prefix);
-      items.push({ indent, node });
+      items.push({ indent, contentIndent: indentWidth(prefix), node });
       open = node;
       openIsItem = true;
       continue;
@@ -280,9 +404,10 @@ export function parseOutline(markdown: string, options: ParseOutlineOptions = {}
     openIsItem = false;
   }
 
+  const roots = top.children.flatMap((child) => (child.content ? [child] : child.children));
   let rootDraft: Draft;
-  const [only] = top.children;
-  if (top.children.length === 1 && only) {
+  const [only] = roots;
+  if (roots.length === 1 && only) {
     rootDraft = only;
   } else {
     rootDraft = top;
