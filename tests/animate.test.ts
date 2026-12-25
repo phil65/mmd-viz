@@ -182,4 +182,70 @@ describe("renderAnimatedSvg", () => {
     `);
     expect(swim).toContain("<animateMotion");
   });
+
+  it("includes pele-<type> on the root SVG class for interactive() auto-detection", () => {
+    expect(renderAnimatedSvg("sequenceDiagram\n  A->>B: hi")).toMatch(/^<svg[^>]*class="mmd-root pele-sequence"/);
+    expect(renderAnimatedSvg("sankey-beta\nA,B,5")).toMatch(/^<svg[^>]*class="mmd-root pele-sankey"/);
+  });
+
+  it("prefixes numeric or hyphen-leading idPrefixes so CSS selectors stay valid", () => {
+    for (const idPrefix of ["1a", "2024-arch", "-1a"]) {
+      const svg = renderAnimatedSvg("flowchart LR\n  a --> b", { idPrefix });
+      expect(svg).toContain(`class="_${idPrefix}-root pele-flowchart"`);
+      expect(svg).toContain(`._${idPrefix}-root {`);
+      expect(svg).not.toContain(`.${idPrefix}-root`);
+    }
+  });
+
+  it("scopes all .pele-* CSS rules under .<prefix>-root to isolate inline SVGs", () => {
+    const svg = renderAnimatedSvg("flowchart LR\n  a --> b", { idPrefix: "d2", animate: false });
+    const style = /<style>([\s\S]*?)<\/style>/.exec(svg)?.[1] ?? "";
+    expect(style).toContain(".d2-root .pele-label");
+    expect(style).toContain(".d2-root .pele-branch .pele-label");
+    expect(style).not.toMatch(/^\s*\.pele-/m);
+  });
+
+  it("ignores Object.prototype keys like constructor as accent classes", () => {
+    const svg = renderAnimatedSvg("flowchart LR\n  a:::constructor --> b");
+    expect(svg).not.toContain("function Object");
+    expect(svg).not.toMatch(/(?:fill|stroke)="function/);
+  });
+
+  it("preserves classDef and style fill/stroke on framed flowchart cards", () => {
+    const svg = renderAnimatedSvg(`flowchart LR
+      a[Warn]:::w --> b["Deep<br/>Sub"]:::d
+      classDef w fill:#ffe08a,color:#000
+      classDef d fill:#1e293b,color:#fff
+    `);
+    const nodeA = /<g class="pele-node[^"]*" data-id="a"[\s\S]*?<\/g>/.exec(svg)?.[0] ?? "";
+    expect(nodeA).toContain("fill:#ffe08a");
+    const nodeB = /<g class="pele-node[^"]*" data-id="b"[\s\S]*?<\/g>/.exec(svg)?.[0] ?? "";
+    expect(nodeB).toContain("fill:#1e293b");
+    expect(svg).toContain(':not([style*="fill"])');
+  });
+
+  it("applies title/subtitle styling only to labels with explicit line breaks, not auto-wrapped text", () => {
+    const svg = renderAnimatedSvg(`flowchart LR
+      a["Validate the incoming customer order and reserve the stock in the warehouse"]
+      b["Title<br/>Subtitle"]
+    `);
+    const nodeA = /<g class="pele-node[^"]*" data-id="a"[\s\S]*?<\/g>/.exec(svg)?.[0] ?? "";
+    const nodeB = /<g class="pele-node[^"]*" data-id="b"[\s\S]*?<\/g>/.exec(svg)?.[0] ?? "";
+    expect(nodeA).not.toContain("mmd-titled");
+    expect(nodeB).toContain("mmd-titled");
+    expect(svg).toContain(".mmd-root .mmd-titled .pele-label tspan:first-child");
+  });
+
+  it("sizes canvas and footer pill wide enough for CJK / wide-script titles and footers", () => {
+    const title = "顧客注文の受付から在庫確認と発送までの全体的な処理の流れについて";
+    const footer = "この図は設定ファイルから自動的に生成されています。詳しくは手順書を参照してください";
+    const svg = renderAnimatedSvg("flowchart LR\n  a --> b", { title, footer });
+    const width = Number(/\bwidth="(\d+)"/.exec(svg)?.[1] ?? 0);
+    const pillWidth = Number(
+      /class="mmd-card"/.test(svg) ? (/width="(\d+)" height="30" rx="15" class="mmd-card"/.exec(svg)?.[1] ?? 0) : 0,
+    );
+    // 32 CJK chars in title (~480+ px) and 41 CJK chars in footer (~490+ px)
+    expect(width).toBeGreaterThanOrEqual(560);
+    expect(pillWidth).toBeGreaterThanOrEqual(500);
+  });
 });

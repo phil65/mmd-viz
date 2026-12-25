@@ -68,7 +68,7 @@ describe("rehypeMmdViz", () => {
 
   it("gives every block its own id prefix", () => {
     const html = viaRehype(`${DOC}\n${DOC}`, { as: "svg" });
-    const prefixes = new Set([...html.matchAll(/class="(mmd\d+)-root"/g)].map((m) => m[1]));
+    const prefixes = new Set([...html.matchAll(/class="(mmd\d+)-root\b/g)].map((m) => m[1]));
     expect(prefixes.size).toBe(2);
   });
 });

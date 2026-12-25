@@ -96,6 +96,28 @@ describe("accented containers (panels)", () => {
       expect(group(svg, "pele-cluster", "g")).toContain("mmd-panel-label");
     }
   });
+  it("ignores Object.prototype keys as container accent classes", () => {
+    const svg = renderAnimatedSvg(`flowchart LR
+  subgraph s [S]
+    a[A]
+  end
+  class s constructor
+`);
+    expect(svg).not.toContain("function Object");
+    expect(svg).not.toContain("mmd-panel");
+  });
+
+  it("preserves $&, $$ and $' literally in chip labels", () => {
+    const svg = renderAnimatedSvg(`flowchart LR
+  subgraph s [S]
+    a["Cost $$5 $& $' tax"]
+  end
+  class s emerald
+`);
+    const chip = group(svg, "pele-node", "a");
+    expect(chip).toContain(">Cost $$5 $&amp; $' tax</text>");
+    expect(chip.match(/<text\b/g)?.length).toBe(1);
+  });
 });
 
 describe("timeline cards", () => {
@@ -112,6 +134,19 @@ describe("timeline cards", () => {
     // No box per event any more: a dot and a left-aligned label
     expect(svg).not.toMatch(/<g class="pele-node pele-event"><rect/);
     expect(svg).toMatch(/<g class="pele-node pele-event"><circle [^>]+\/><text[^>]*text-anchor="start"/);
+  });
+
+  it("preserves $&, $$ and $' literally in timeline event labels", () => {
+    const svg = renderAnimatedSvg("timeline\n  2024 : Cost $$5 $& $' more");
+    expect(svg).toContain(">Cost $$5 $&amp; $' more</text>");
+    expect(svg.match(/<g class="pele-node pele-event">/g)?.length).toBe(1);
+  });
+
+  it("scopes panel and timeline CSS selectors under the root prefix", () => {
+    const svg = renderAnimatedSvg(TIMELINE, { idPrefix: "tl1" });
+    expect(svg).toContain(".tl1-root .pele-event text");
+    expect(svg).toContain(".tl1-root .pele-section .pele-period > rect");
+    expect(svg).not.toMatch(/^\s*\.pele-event\b/m);
   });
 
   it("keeps the labels on colored pills dark and defines eight series colors", () => {

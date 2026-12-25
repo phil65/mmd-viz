@@ -39,7 +39,7 @@ export function accentPanels(source: string, pfx: string): Panels {
     const accent = (m[1] ?? "")
       .trim()
       .split(/\s+/)
-      .find((c) => c in ACCENT_PALETTE && c !== "hub");
+      .find((c) => Object.hasOwn(ACCENT_PALETTE, c) && c !== "hub");
     if (!accent) continue;
     const box = { x: num(m[3]), y: num(m[4]), w: num(m[5]), h: num(m[6]) };
     panels.push({ id: m[2] ?? "", color: ACCENT_PALETTE[accent] ?? "", box });
@@ -113,7 +113,7 @@ export function chipBody(body: string, color: string, detached: boolean): string
   const textEl = roomy
     ? `<text class="pele-label mv-chip-label" x="${fmt(rx + 26)}" y="${fmt(cy + 4.5)}" text-anchor="start">${label}</text>`
     : `<text class="pele-label mv-chip-label" x="${fmt(rx + rw / 2)}" y="${fmt(cy + 4.5)}" text-anchor="middle">${label}</text>`;
-  return body.replace(rect[0], chip).replace(text[0], textEl);
+  return body.replace(rect[0], () => chip).replace(text[0], () => textEl);
 }
 
 /**
@@ -154,7 +154,8 @@ export function timelineCards(source: string, pfx: string): string {
         const lead = i === 0 ? card : "";
         out = out.replace(
           event[0],
-          `${lead}<g class="pele-node pele-event"><circle cx="${fmt(ex + 11)}" cy="${fmt(dotY)}" r="3" fill="${color}"/>${textEl}</g>`,
+          () =>
+            `${lead}<g class="pele-node pele-event"><circle cx="${fmt(ex + 11)}" cy="${fmt(dotY)}" r="3" fill="${color}"/>${textEl}</g>`,
         );
       }
       return `<g class="pele-node pele-period"${attrs}>${out}</g>`;
@@ -165,12 +166,12 @@ export function timelineCards(source: string, pfx: string): string {
 export function panelCss(pfx: string): string {
   return `
       .${pfx}-panel-frame { fill: var(--mv-card); fill-opacity: 0.72; stroke: var(--${pfx}-accent); stroke-opacity: 0.38; stroke-width: 1.2; }
-      .pele-cluster-label.${pfx}-panel-label { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
-      .pele-label.mv-chip-label { font-size: 13px; font-weight: 500; fill: var(--mv-fg); }
+      .${pfx}-root .pele-cluster-label.${pfx}-panel-label { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+      .${pfx}-root .pele-label.mv-chip-label { font-size: 13px; font-weight: 500; fill: var(--mv-fg); }
       .${pfx}-period-card { fill: var(--mv-card); stroke-opacity: 0.4; stroke-width: 1.2; }
-      .pele-event text { font-size: 13px; fill: var(--mv-fg); }
-      .pele-section .pele-period > rect { fill: var(--mv-card); stroke-width: 1.4; }
-      .pele-section .pele-period > text { font-weight: 600; fill: var(--mv-fg); }`;
+      .${pfx}-root .pele-event text { font-size: 13px; fill: var(--mv-fg); }
+      .${pfx}-root .pele-section .pele-period > rect { fill: var(--mv-card); stroke-width: 1.4; }
+      .${pfx}-root .pele-section .pele-period > text { font-weight: 600; fill: var(--mv-fg); }`;
 }
 
 function num(value: string | undefined): number {

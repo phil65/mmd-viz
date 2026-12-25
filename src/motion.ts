@@ -31,6 +31,8 @@ export interface MotionOptions {
   style: "framed" | "embed";
   /** Framed style: opacity of the wires under the flowing dashes. */
   wireBaseOpacity?: number;
+  /** Node ids whose raw label contains an explicit line break (styled as title + subtitle). */
+  titledNodes?: ReadonlySet<string>;
 }
 
 export interface Motion {
@@ -113,7 +115,7 @@ export function applyMotion(source: string, options: MotionOptions): Motion {
   if (framed && !isMindmap && !COMPARTMENT_TYPES.has(diagramType)) {
     inner = inner.replace(nodeRegex, (_full, classes: string, nodeId: string, tx: string, ty: string, body: string) => {
       const classList = classes.trim().split(/\s+/).filter(Boolean);
-      const matchedClass = classList.find((c) => c in ACCENT_PALETTE);
+      const matchedClass = classList.find((c) => Object.hasOwn(ACCENT_PALETTE, c));
       const isHub = classList.includes("hub");
       const panelColor = isHub ? undefined : panels?.colorAt(Number.parseFloat(tx), Number.parseFloat(ty));
       const color = matchedClass ? (ACCENT_PALETTE[matchedClass] ?? DEFAULT_ACCENT) : (panelColor ?? DEFAULT_ACCENT);
@@ -137,21 +139,23 @@ export function applyMotion(source: string, options: MotionOptions): Motion {
           const pulseClass = animate ? ` class="${pfx}-pulse"` : "";
           const pulseRect = `<rect x="${(rx - 7).toFixed(1)}" y="${(ry - 7).toFixed(1)}" width="${(rw + 14).toFixed(1)}" height="${(rh + 14).toFixed(1)}" rx="24" fill="none" stroke="${color}" stroke-opacity="0.35" stroke-width="1.5"${pulseClass}/>`;
           const hubRect = `<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" rx="18" fill="url(#${pfx}-hub-bg)" stroke="${color}" stroke-opacity="0.65" stroke-width="1.6"/>`;
-          upgradedBody = upgradedBody.replace(rectMatch[0], `${pulseRect}${hubRect}`);
+          upgradedBody = upgradedBody.replace(rectMatch[0], () => `${pulseRect}${hubRect}`);
         } else {
-          const cardRect = `<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" rx="12" class="${pfx}-card"/>`;
+          const styleAttr = /\sstyle="[^"]*"/.exec(rectMatch[5] ?? "")?.[0] ?? "";
+          const cardRect = `<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" rx="12" class="${pfx}-card"${styleAttr}/>`;
           const barH = Math.max(20, rh - 26);
           const barY = ry + (rh - barH) / 2;
           // States are compact, their label starts right at the edge: no bar for them
           const accentBar = BARLESS_TYPES.has(diagramType)
             ? ""
             : `<rect x="${(rx + 10).toFixed(1)}" y="${barY.toFixed(1)}" width="5" height="${barH.toFixed(1)}" rx="2.5" fill="${color}"/>`;
-          upgradedBody = upgradedBody.replace(rectMatch[0], `${cardRect}${accentBar}`);
+          upgradedBody = upgradedBody.replace(rectMatch[0], () => `${cardRect}${accentBar}`);
         }
       }
 
       const hubClass = isHub ? ` ${pfx}-hub-node` : "";
-      return `<g class="pele-node${classes}${hubClass}" data-id="${nodeId}" transform="translate(${tx},${ty})">${upgradedBody}</g>`;
+      const titledClass = options.titledNodes?.has(nodeId) ? ` ${pfx}-titled` : "";
+      return `<g class="pele-node${classes}${hubClass}${titledClass}" data-id="${nodeId}" transform="translate(${tx},${ty})">${upgradedBody}</g>`;
     });
   }
 
@@ -731,5 +735,6 @@ export function clampSpeed(speed: number): number {
 
 export function sanitizeIdPrefix(prefix: string): string {
   const cleaned = prefix.replace(/[^a-zA-Z0-9_-]/g, "");
-  return cleaned || "mmd";
+  if (!cleaned) return "mmd";
+  return /^[a-zA-Z_]/.test(cleaned) ? cleaned : `_${cleaned}`;
 }
