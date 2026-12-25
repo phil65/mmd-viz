@@ -17,6 +17,16 @@ describe("interactive geometry", () => {
     expect(nearestBox({ x: 197, y: 10 }, boxes)).toBe("b");
     expect(nearestBox({ x: 125, y: 10 }, boxes)).toBeNull();
   });
+
+  it("finds the frame around nodes when an edge ends on its border", () => {
+    const frames = new Map([["group", { x: 180, y: -20, width: 90, height: 60 }]]);
+    const end = (x: number, y: number) => nearestBox({ x, y }, boxes, 24, frames);
+    expect(end(180, 10)).toBe("group");
+    expect(end(173, 10)).toBe("group"); // the arrowhead's length before it
+    expect(end(200, 10)).toBe("b");
+    expect(end(193, 10)).toBe("b");
+    expect(end(125, 10)).toBeNull();
+  });
 });
 
 describe("sankey flows", () => {

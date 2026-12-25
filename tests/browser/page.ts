@@ -18,6 +18,9 @@ const SOURCES: Record<string, string> = {
   quadrantChart:
     "quadrantChart\n  Alpha:::frontier: [0.30, 0.60]\n  Beta: [0.31, 0.61]\n  Gamma: [0.32, 0.59]\n  Dup: [0.1, 0.1]\n  Dup: [0.9, 0.9]\n  classDef frontier color: #109f5c, radius: 9",
   xychart: 'xychart-beta\n  x-axis [a, b, c]\n  bar "Plan" [10, 50, 80]\n  line "Real" [20, 40, 90]',
+  // Transitions into and out of a composite state, and a note
+  composite:
+    "stateDiagram-v2\n  [*] --> Still\n  Still --> Moving\n  state Moving {\n    Slow --> Fast\n  }\n  Moving --> Crash\n  note right of Still: waiting",
 };
 const OPTIONS: Record<string, Parameters<typeof interactive>[1]> = {
   quadrantChart: { labels: "focus", keepLabels: ".frontier" },
@@ -34,7 +37,7 @@ for (const [name, source] of Object.entries(SOURCES)) {
       box.innerHTML = animateSvg(drawn.svg, drawn.type, { idPrefix: `${name}e` });
     }
     document.body.append(box);
-    const type = name === "subgraphs" ? "flowchart" : name;
+    const type = name === "subgraphs" ? "flowchart" : name === "composite" ? "state" : name;
     api[box.id] = interactive(box.querySelector("svg")!, { type, ...OPTIONS[name] });
   }
 }
