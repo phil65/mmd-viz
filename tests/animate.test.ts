@@ -248,4 +248,15 @@ describe("renderAnimatedSvg", () => {
     expect(width).toBeGreaterThanOrEqual(560);
     expect(pillWidth).toBeGreaterThanOrEqual(500);
   });
+
+  it("keeps the text color pele picks for a colored sequence rect or box", () => {
+    const svg = renderAnimatedSvg(
+      "sequenceDiagram\n  rect rgb(191, 223, 255)\n  A->>B: inside\n  end\n  A->>B: outside",
+    );
+    expect(svg).toMatch(/<text fill="var\(--pele-fg-on-light,#1f1f1f\)"[^>]*>inside</);
+    expect(svg).toMatch(/<text (?!fill)[^>]*>outside</);
+    // CSS wins over the attribute, so no rule may set the fill of such a text
+    const fills = [...svg.matchAll(/^ *(.*\.pele-edge-label text.*) \{.*[ ;]fill:/gm)].map((m) => m[1]);
+    expect(fills).toEqual([".mmd-root .pele-edge-label text:not([fill])"]);
+  });
 });
