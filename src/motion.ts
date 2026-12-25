@@ -124,12 +124,14 @@ export function applyMotion(source: string, options: MotionOptions): Motion {
       if (isHub) nodeIsHub.add(nodeId);
 
       const rectMatch = body.match(/<rect\s+x="([^"]+)"\s+y="([^"]+)"\s+width="([^"]+)"\s+height="([^"]+)"([^>]*)\/>/);
+      // The bar of a fork or join is pele's line color, not a box for text
+      const isBar = rectMatch?.[5]?.includes('fill="var(--_l)"') ?? false;
       let upgradedBody = body;
-      const chip = panelColor ? chipBody(body, color, !attached(nodeId)) : null;
+      const chip = panelColor && !isBar ? chipBody(body, color, !attached(nodeId)) : null;
 
       if (chip) {
         upgradedBody = chip;
-      } else if (rectMatch && rectMatch[1] && rectMatch[2] && rectMatch[3] && rectMatch[4]) {
+      } else if (!isBar && rectMatch && rectMatch[1] && rectMatch[2] && rectMatch[3] && rectMatch[4]) {
         const rx = Number.parseFloat(rectMatch[1]);
         const ry = Number.parseFloat(rectMatch[2]);
         const rw = Number.parseFloat(rectMatch[3]);
@@ -475,7 +477,10 @@ export function applyMotion(source: string, options: MotionOptions): Motion {
           // Pele's wire and arrowhead as drawn; the motion runs on top
           return `<g class="${edgeClass}" data-id="${edgeId}"${groupAttrs}><path id="${pathId}" d="${d}"${pathAttrs}/>${flowLayer}${rest}</g>`;
         }
-        const styledRest = rest.replace(/fill="var\(--_l\)"/g, `fill="${color}" fill-opacity="0.88"`);
+        // Open arrows, crosses and rings are drawn with the stroke, which they would inherit
+        const styledRest = rest
+          .replace(/fill="var\(--_l\)"/g, `fill="${color}" fill-opacity="0.88"`)
+          .replace(/<\w+ class="pele-marker\b(?![^>]*\sstroke=)[^>]*?(?=\/>)/g, `$& stroke="${color}"`);
         const preserveDash = pathAttrs.includes("stroke-dasharray") ? ' stroke-dasharray="5 5"' : "";
         const baseOpacity = isRelay ? 0.8 : isThick ? 0.55 : (options.wireBaseOpacity ?? 0.32);
         const strokeAttr = styleStroke ? "" : ` stroke="${color}"`;

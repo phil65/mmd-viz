@@ -248,4 +248,41 @@ describe("renderAnimatedSvg", () => {
     expect(width).toBeGreaterThanOrEqual(560);
     expect(pillWidth).toBeGreaterThanOrEqual(500);
   });
+
+  it("keeps the text color pele picks for a colored sequence rect or box", () => {
+    const svg = renderAnimatedSvg(
+      "sequenceDiagram\n  rect rgb(191, 223, 255)\n  A->>B: inside\n  end\n  A->>B: outside",
+    );
+    expect(svg).toMatch(/<text fill="var\(--pele-fg-on-light,#1f1f1f\)"[^>]*>inside</);
+    expect(svg).toMatch(/<text (?!fill)[^>]*>outside</);
+    // CSS wins over the attribute, so no rule may set the fill of such a text
+    const fills = [...svg.matchAll(/^ *(.*\.pele-edge-label text.*) \{.*[ ;]fill:/gm)].map((m) => m[1]);
+    expect(fills).toEqual([".mmd-root .pele-edge-label text:not([fill])"]);
+  });
+
+  it("keeps the bars of forks and joins as pele draws them", () => {
+    const state = renderAnimatedSvg(
+      "stateDiagram-v2\n  state fork <<fork>>\n  state join <<join>>\n  [*] --> fork\n  fork --> A\n  A --> join",
+    );
+    const flowchart = renderAnimatedSvg("flowchart LR\n  A@{shape: fork} --> B");
+    const bars = [state, flowchart].flatMap((svg) => [
+      ...svg.matchAll(/<g class="pele-node pele-(?:state|shape)-(?:fork|join)"[^>]*>(.*?)<\/g>/g),
+    ]);
+    expect(bars).toHaveLength(3);
+    for (const [, body] of bars) expect(body).toMatch(/^<rect [^>]*rx="2" fill="var\(--_l\)"[^>]*\/>$/);
+    expect(state).toMatch(/<g class="pele-node pele-state"[^>]*><rect [^>]*class="mmd-card"/);
+  });
+
+  it("draws open arrowheads and crosses in the color of their line", () => {
+    const svg = renderAnimatedSvg("sequenceDiagram\n  A->>B: one\n  B-)A: open\n  A-xB: cross\n  B->>A: two");
+    const colors = [...svg.matchAll(/<g class="pele-edge pele-message"[^>]*>(.*?)<\/g>/g)].map(([, edge = ""]) => {
+      const line = /<path id="[^"]*"[^>]* stroke="([^"]+)"/.exec(edge)?.[1];
+      const [head = ""] = /<path class="pele-marker"[^>]*>/.exec(edge) ?? [];
+      const stroke = / stroke="([^"]+)"/.exec(head)?.[1];
+      return [line, stroke === "none" ? / fill="([^"]+)"/.exec(head)?.[1] : stroke];
+    });
+    expect(colors).toHaveLength(4);
+    expect(new Set(colors.map(([line]) => line)).size).toBe(4);
+    for (const [line, head] of colors) expect(head).toBe(line);
+  });
 });

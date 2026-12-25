@@ -49,6 +49,17 @@ const results = await page.evaluate(() => {
     } else if (name === "xychart") {
       controls.focusOn("Real");
       row.on = [...document.querySelectorAll(`#${id} .mmdi-on`)].map((el) => el.getAttribute("class")).sort();
+    } else if (name === "composite") {
+      const ids = (cls) =>
+        [...document.querySelectorAll(`#${id} g.pele-node.${cls}`)].map((el) => el.dataset.id).sort();
+      controls.setStep(1);
+      row.entered = ids("mmdi-now");
+      row.frame = count(id, '.pele-cluster.mmdi-now[data-id="Moving"]');
+      controls.reset();
+      controls.focusOn("Fast");
+      row.fast = ids("mmdi-on");
+      controls.focusOn("Crash");
+      row.crash = ids("mmdi-on");
     } else if (name === "state" || name === "sequence") {
       controls.next();
       controls.next();
@@ -127,6 +138,16 @@ for (const mode of ["framed", "embed"]) {
   expect(st.steps === 3 && st.step === 1 && st.busyNow, `${mode} state stepping: ${JSON.stringify(st)}`);
   const sq = results[`sequence-${mode}`];
   expect(sq.steps === 3 && sq.now >= 1 && sq.past >= 1, `${mode} sequence stepping: ${JSON.stringify(sq)}`);
+  const c = results[`composite-${mode}`];
+  // The note's line is no step; edges to the composite state are not those of a state in it
+  expect(
+    c.steps === 4 &&
+      c.frame === 1 &&
+      c.entered.join() === "Fast,Slow" &&
+      c.fast.join() === "Fast,Slow" &&
+      c.crash.join() === "Crash,Fast,Slow",
+    `${mode} composite state: ${JSON.stringify(c)}`,
+  );
   const q = results[`quadrantChart-${mode}`];
   // the point and its label, by name though pele draws them in different orders
   expect(
@@ -142,7 +163,16 @@ for (const mode of ["framed", "embed"]) {
     x.on.length === 2 && x.on.some((c) => c.includes("pele-line")) && x.on.some((c) => c.includes("pele-legend-item")),
     `${mode} xychart series: ${JSON.stringify(x)}`,
   );
-  for (const name of ["flowchart", "sankey", "gitGraph", "state", "sequence", "quadrantChart", "xychart"]) {
+  for (const name of [
+    "flowchart",
+    "sankey",
+    "gitGraph",
+    "state",
+    "sequence",
+    "quadrantChart",
+    "xychart",
+    "composite",
+  ]) {
     expect(results[`${name}-${mode}`].clean, `${mode} ${name} reset leaves classes`);
   }
 }

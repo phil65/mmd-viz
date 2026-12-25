@@ -45,9 +45,12 @@ const oneLine = (text: string) => text.replace(/\s*\r?\n\s*/g, " ").trim();
 class Lines {
   readonly eol: string;
   readonly lines: string[];
+  /** The byte order mark some Windows tools write, which is no part of the first line. */
+  readonly bom: string;
   constructor(markdown: string) {
     this.eol = markdown.includes("\r\n") ? "\r\n" : "\n";
-    this.lines = markdown.split(/\r?\n/);
+    this.bom = markdown.startsWith("\uFEFF") ? "\uFEFF" : "";
+    this.lines = markdown.slice(this.bom.length).split(/\r?\n/);
   }
   blank(index: number) {
     const line = this.lines[index];
@@ -62,7 +65,7 @@ class Lines {
     return index + 1 + block.indexOf(line);
   }
   toString() {
-    return this.lines.join(this.eol);
+    return this.bom + this.lines.join(this.eol);
   }
 }
 
@@ -126,7 +129,8 @@ function setTitle(markdown: string, title: string): string {
   const match = /^(﻿?---[ \t]*\r?\n)([\s\S]*?)(\r?\n---[ \t]*(?:\r?\n|$))/.exec(markdown);
   if (!match) {
     const eol = markdown.includes("\r\n") ? "\r\n" : "\n";
-    return `---${eol}${line}${eol}---${eol}${markdown}`;
+    const bom = markdown.startsWith("\uFEFF") ? "\uFEFF" : "";
+    return `${bom}---${eol}${line}${eol}---${eol}${markdown.slice(bom.length)}`;
   }
   const [whole, open = "", yaml = "", close = ""] = match;
   const eol = open.endsWith("\r\n") ? "\r\n" : "\n";

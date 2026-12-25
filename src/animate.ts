@@ -147,7 +147,8 @@ export function renderAnimatedSvg(mermaidSource: string | DiagramModel, options:
       .${pfx}-root .pele-label { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: var(--mv-fg); }${labelCss}
       .${pfx}-root .pele-cluster-label { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; fill: var(--mv-muted); }
       .${pfx}-root .pele-edge-label rect { fill: var(--mv-card); stroke: var(--mv-border); stroke-width: 1; rx: 6; }
-      .${pfx}-root .pele-edge-label text { font-size: 12px; font-weight: 600; fill: var(--mv-fg); }
+      .${pfx}-root .pele-edge-label text { font-size: 12px; font-weight: 600; }
+      .${pfx}-root .pele-edge-label text:not([fill]) { fill: var(--mv-fg); }
 ${branchCss}
       .${pfx}-root .pele-task .pele-label { font-size: 12px; font-weight: 700; fill: var(--mv-fg); }
       .${pfx}-root .pele-task .pele-label[fill] { fill: #070B14; }

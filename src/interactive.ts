@@ -103,13 +103,13 @@ const STYLE = `
   .${FOCUS} .pele-point.${ON} { stroke: var(--_fg); stroke-width: 1.5px; }
   .${LABELS} ${POINT_LABEL} { transition: opacity 0.15s; }
   .${LABELS} ${POINT_LABEL}:not(.${ON}):not(.${KEEP}) { opacity: 0; pointer-events: none; }
-  .${STEPPING} .pele-edge:not(.${PAST}):not(.${NOW}),
+  .${STEPPING} .pele-edge:not(.pele-note-edge):not(.${PAST}):not(.${NOW}),
   .${STEPPING} .pele-edge-label:not(.${PAST}):not(.${NOW}) { opacity: 0.12; }
   .${STEPPING} .${PAST} { opacity: 0.55; }
   .${STEPPING}.${STATES} .pele-node:not(.${NOW}) { opacity: 0.4; }
   .${STEPPING} .${NOW} { opacity: 1; }
   .${STEPPING} .${NOW} path { stroke-width: 2.6; }
-  .${STEPPING} .pele-node.${NOW} > :first-child { stroke-width: 2.4; }
+  .${STEPPING} .pele-node.${NOW} > :first-child, .${STEPPING} .pele-cluster.${NOW} > rect { stroke-width: 2.4; }
   .${STEPPING} [class$="-packets"] { display: none; }
   .pele-node, .pele-sankey-link, .pele-sankey-node, .pele-commit, .pele-branch { cursor: default; }
   @media (prefers-reduced-motion: reduce) { .${FOCUS} *, .${LABELS} * { transition: none !important; } }
@@ -134,13 +134,38 @@ export function distanceToBox(point: Point, box: Box): number {
   return Math.hypot(dx, dy);
 }
 
-/** The id of the box nearest a point, within `reach`. */
-export function nearestBox(point: Point, boxes: ReadonlyMap<string, Box>, reach = 24): string | null {
+const ARROWHEAD = 8;
+
+/** Distance from a point to the border of a box, from in- or outside. */
+export function distanceToFrame(point: Point, box: Box): number {
+  const inside = Math.min(point.x - box.x, box.x + box.width - point.x, point.y - box.y, box.y + box.height - point.y);
+  return inside > 0 ? inside : distanceToBox(point, box);
+}
+
+/**
+ * The id of the box nearest a point, within `reach`. An edge to a `frame` (a subgraph, a
+ * composite state) ends on its border, one to a node inside it does not.
+ */
+export function nearestBox(
+  point: Point,
+  boxes: ReadonlyMap<string, Box>,
+  reach = 24,
+  frames: ReadonlyMap<string, Box> = new Map(),
+): string | null {
   let best: string | null = null;
   let bestDistance = reach;
   for (const [id, box] of boxes) {
     const distance = distanceToBox(point, box);
     if (distance < bestDistance || (distance === bestDistance && best === null)) {
+      best = id;
+      bestDistance = distance;
+    }
+  }
+  // An arrow ends its head's length before what it points at
+  if (bestDistance <= ARROWHEAD) return best;
+  for (const [id, frame] of frames) {
+    const distance = distanceToFrame(point, frame);
+    if (distance < bestDistance) {
       best = id;
       bestDistance = distance;
     }
@@ -289,7 +314,14 @@ export function interactive(svg: SVGSVGElement, options: InteractiveOptions = {}
   for (const el of svg.querySelectorAll<SVGGraphicsElement>("g.pele-node[data-id]")) {
     nodes.set(el.dataset.id ?? "", el);
   }
+  // Subgraphs and composite states, which edges can lead to as well
+  const clusters = new Map<string, SVGGElement>();
+  for (const el of svg.querySelectorAll<SVGGElement>("g.pele-cluster[data-id]")) {
+    clusters.set(el.dataset.id ?? "", el);
+  }
   const edges = [...svg.querySelectorAll<SVGGElement>("g.pele-edge")];
+  /** The edges that are steps: not the line from a state to its note. */
+  const steps = STEPPED.has(type) ? edges.filter((edge) => !edge.classList.contains("pele-note-edge")) : [];
 
   // Quadrant chart points, and which label is whose (from where pele put them)
   const points =
@@ -327,6 +359,8 @@ export function interactive(svg: SVGSVGElement, options: InteractiveOptions = {}
     edgeEnds: (readonly [string | null, string | null])[];
     labels: Map<number, SVGGElement>;
     circles: Circle[];
+    /** The nodes in each cluster. */
+    members: Map<string, SVGGraphicsElement[]>;
   } | null = null;
   const measure = () => {
     const boxes = new Map<string, Box>();
@@ -334,9 +368,25 @@ export function interactive(svg: SVGSVGElement, options: InteractiveOptions = {}
       const box = boxIn(svg, el);
       if (box && (box.width > 0 || box.height > 0)) boxes.set(id, box);
     }
+    const frames = new Map<string, Box>();
+    const members = new Map<string, SVGGraphicsElement[]>();
+    for (const [id, el] of clusters) {
+      const frame = el.querySelector<SVGRectElement>(":scope > rect");
+      const box = frame && boxIn(svg, frame);
+      if (!box || box.width === 0) continue;
+      frames.set(id, box);
+      const inside = [...boxes].filter(
+        ([, { x, y, width, height }]) => distanceToBox({ x: x + width / 2, y: y + height / 2 }, box) === 0,
+      );
+      members.set(
+        id,
+        inside.map(([node]) => nodes.get(node)!),
+      );
+    }
+    const endAt = (point: Point) => nearestBox(point, boxes, undefined, frames);
     const edgeEnds = edgePaths.map((path) => {
       const ends = path ? endsOf(svg, path) : null;
-      return ends ? ([nearestBox(ends[0], boxes), nearestBox(ends[1], boxes)] as const) : ([null, null] as const);
+      return ends ? ([endAt(ends[0]), endAt(ends[1])] as const) : ([null, null] as const);
     });
     // Each label belongs to the edge whose middle is nearest (not every edge has one)
     const labels = new Map<number, SVGGElement>();
@@ -365,7 +415,7 @@ export function interactive(svg: SVGSVGElement, options: InteractiveOptions = {}
     }
     // Nothing measurable yet (hidden): try again next time
     const empty = (nodes.size > 0 && boxes.size === 0) || (points.length > 0 && circles.length === 0);
-    return { edgeEnds, labels, circles, empty };
+    return { edgeEnds, labels, circles, members, empty };
   };
   const geometry = () => {
     if (!measured) {
@@ -376,9 +426,16 @@ export function interactive(svg: SVGSVGElement, options: InteractiveOptions = {}
     return measured;
   };
   const labelOf = (index: number) => geometry().labels.get(index);
+  /** What an edge leads to: a node, or a cluster with the nodes in it. */
+  const partsOf = (id: string | null | undefined): Element[] => {
+    if (!id) return [];
+    const cluster = clusters.get(id);
+    const node = nodes.get(id);
+    return [...(node ? [node] : []), ...(cluster ? [cluster, ...(geometry().members.get(id) ?? [])] : [])];
+  };
 
   const state: InteractiveState = {
-    steps: STEPPED.has(type) ? edges.length : 0,
+    steps: steps.length,
     step: -1,
     focus: null,
   };
@@ -426,10 +483,10 @@ export function interactive(svg: SVGSVGElement, options: InteractiveOptions = {}
         if (el.dataset.id === id) el.classList.add(ON);
       }
     } else {
-      mark([nodes.get(id)]);
+      mark(partsOf(id));
       geometry().edgeEnds.forEach(([from, to], index) => {
         if (from !== id && to !== id) return;
-        mark([edges[index], labelOf(index), nodes.get(from ?? ""), nodes.get(to ?? "")]);
+        mark([edges[index], labelOf(index), ...partsOf(from), ...partsOf(to)]);
       });
     }
     changed();
@@ -445,14 +502,15 @@ export function interactive(svg: SVGSVGElement, options: InteractiveOptions = {}
         svg.classList.remove(FOCUS);
         state.focus = null;
       }
-      edges.forEach((edge, index) => {
+      steps.forEach((edge, index) => {
         if (index > state.step) return;
         const name = index === state.step ? NOW : PAST;
-        mark([edge, labelOf(index)], name);
+        mark([edge, labelOf(edges.indexOf(edge))], name);
       });
       // A state diagram is in the state the current transition leads to (agentflow: the
       // agent the work was handed to, event model: the box the step reaches)
-      if (REACHES.has(type)) mark([nodes.get(geometry().edgeEnds[state.step]?.[1] ?? "")], NOW);
+      const reached = edges.indexOf(steps[state.step]!);
+      if (REACHES.has(type)) mark(partsOf(geometry().edgeEnds[reached]?.[1]), NOW);
     }
     changed();
   };

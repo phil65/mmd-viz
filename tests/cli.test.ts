@@ -77,6 +77,61 @@ describe("extractBlocks", () => {
     expect(blocks).toEqual([{ kind: "mindmap", source: "# Root\n- Child", meta: "" }]);
   });
 
+  it("follows a fence that starts on a list item line", () => {
+    const md = [
+      "1. ```bash",
+      "   npm install",
+      "   ```",
+      "- - ```mermaid",
+      "    flowchart LR",
+      "      a --> b",
+      "    ```",
+      "",
+      "-     ```mermaid",
+      "      four more spaces: indented code",
+      "",
+      "```mermaid",
+      "flowchart LR",
+      "  c --> d",
+      "```",
+    ].join("\n");
+    expect(extractBlocks(md).map((block) => block.source)).toEqual([
+      "flowchart LR\n  a --> b",
+      "flowchart LR\n  c --> d",
+    ]);
+  });
+
+  it("extracts blocks from block quotes, which end with their quote", () => {
+    const md = [
+      "> [!NOTE]",
+      "> ```mermaid theme=light",
+      "> flowchart LR",
+      ">   a --> b",
+      ">",
+      ">   b --> c",
+      "> ```",
+      "",
+      "- > ~~~mermaid",
+      "  > flowchart LR",
+      "  >   c --> d",
+      "",
+      "> > ```mermaid",
+      "> > flowchart LR",
+      "> not in the inner quote",
+      "",
+      "```text",
+      "> ```mermaid",
+      "> flowchart LR",
+      "> ```",
+      "```",
+    ].join("\n");
+    expect(extractBlocks(md)).toEqual([
+      { kind: "mermaid", source: "flowchart LR\n  a --> b\n\n  b --> c", meta: "theme=light" },
+      { kind: "mermaid", source: "flowchart LR\n  c --> d", meta: "" },
+      { kind: "mermaid", source: "flowchart LR", meta: "" },
+    ]);
+  });
+
   it("does not treat 4-space indented text outside a list as a fenced block", () => {
     const md = ["Paragraph", "", "    ```mermaid", "    flowchart LR", "    a --> b", "    ```"].join("\n");
     expect(extractBlocks(md)).toEqual([]);
