@@ -177,6 +177,11 @@ export function buildStructure(inner: string, ctx: EffectContext): string {
     stagger(
       body,
       [
+        {
+          match: (name, classes, attrs) => edgeLine(name, classes) && /\sstroke-dasharray=/.test(attrs),
+          kind: "fade",
+          delay: () => edgesStart + index * STEP,
+        },
         { match: edgeLine, kind: "draw", delay: () => edgesStart + index * STEP },
         { match: "pele-marker", kind: "fade", delay: () => edgesStart + index * STEP + 0.4 },
       ],

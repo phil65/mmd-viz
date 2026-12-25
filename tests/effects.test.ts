@@ -31,6 +31,28 @@ describe("animations that fit the diagram type", () => {
     expect(fx(er, "draw")).toBe(1);
   });
 
+  it("uses fade instead of draw for dashed relations so dashes are preserved", () => {
+    const cls = renderAnimatedSvg("classDiagram\n  Shape <|.. Circle\n  Shape <|-- Square");
+    // Dashed relation fades instead of draw (which overrides stroke-dasharray: 1)
+    expect(cls).toMatch(
+      /stroke-dasharray="6 4"[^>]*class="mmd-fx-fade"|class="mmd-fx-fade"[^>]*stroke-dasharray="6 4"/,
+    );
+    expect(cls).not.toMatch(/stroke-dasharray="6 4"[^>]*pathLength="1"/);
+    expect(fx(cls, "draw")).toBe(1);
+
+    const er = renderAnimatedSvg("erDiagram\n  A ||..o{ B : uses\n  A ||--o{ C : owns");
+    expect(er).toMatch(/stroke-dasharray="4 3"[^>]*class="mmd-fx-fade"|class="mmd-fx-fade"[^>]*stroke-dasharray="4 3"/);
+    expect(fx(er, "draw")).toBe(1);
+
+    const req = renderAnimatedSvg(
+      "requirementDiagram\n  requirement r1 {\n    id: 1\n    text: a\n  }\n  element e1 {\n    type: sim\n  }\n  e1 - satisfies -> r1",
+    );
+    expect(req).toMatch(
+      /stroke-dasharray="5 4"[^>]*class="mmd-fx-fade"|class="mmd-fx-fade"[^>]*stroke-dasharray="5 4"/,
+    );
+    expect(fx(req, "draw")).toBe(0);
+  });
+
   it("relays state transitions one at a time", () => {
     const svg = renderAnimatedSvg("stateDiagram-v2\n  [*] --> A\n  A --> B\n  B --> [*]");
     expect(motions(svg)).toBe(3);
@@ -40,9 +62,81 @@ describe("animations that fit the diagram type", () => {
   });
 
   it("replays git history in order, commits flashing as it reaches them", () => {
-    const svg = renderAnimatedSvg("gitGraph\n  commit\n  branch f\n  commit\n  checkout main\n  merge f");
+    const svg = renderAnimatedSvg(`gitGraph
+  commit id: "init"
+  branch feat
+  commit id: "themes"
+  commit id: "sankey"
+  checkout main
+  commit id: "fix"
+  merge feat id: "v0.6.0"
+  commit id: "docs"`);
     expect(svg).toContain('keyPoints="0;1;1"');
     expect(svg).toContain("mmd-flash");
+
+    // Extract commit coordinates and flash peak times (delay + 6% of duration)
+    const commits = [
+      ...svg.matchAll(
+        /<g class="pele-commit[^"]*" data-id="([^"]+)">\s*<circle cx="([^"]+)" cy="([^"]+)"[^>]*\/>\s*<circle[^>]*class="mmd-flash" style="animation-duration:([\d.]+)s;animation-delay:([-\d.]+)s"/g,
+      ),
+    ].map((m) => ({
+      id: m[1]!,
+      x: Number(m[2]),
+      y: Number(m[3]),
+      flash: Number(m[5]) + 0.06 * Number(m[4]),
+    }));
+    const nearestCommit = (x: number, y: number) =>
+      commits.reduce((a, b) => (Math.hypot(b.x - x, b.y - y) < Math.hypot(a.x - x, a.y - y) ? b : a));
+
+    // Extract edge path endpoints by id
+    const edgeTargets = new Map<string, string>();
+    for (const m of svg.matchAll(/<path id="(mmd-edge-\d+)" class="pele-edge[^"]*" d="([^"]+)"/g)) {
+      const coords = [...m[2]!.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].at(-1);
+      if (coords) edgeTargets.set(m[1]!, nearestCommit(Number(coords[1]), Number(coords[2])).id);
+    }
+
+    // Extract packet time slots from keyTimes
+    const packets = [
+      ...svg.matchAll(
+        /<animateMotion[^>]*dur="([\d.]+)s" begin="([-\d.]+)s"[^>]*keyTimes="([^"]+)"[^>]*><mpath href="#(mmd-edge-\d+)"/g,
+      ),
+    ].map((m) => {
+      const dur = Number(m[1]);
+      const begin = Number(m[2]);
+      const times = m[3]!.split(";").map(Number);
+      // t1 is the second-to-last keyTime (arrival fraction)
+      const t1 = times.at(-2)!;
+      return { target: edgeTargets.get(m[4]!)!, arrival: begin + t1 * dur };
+    });
+
+    // Packets must arrive in chronological commit order (themes -> sankey -> fix -> v0.6.0 -> v0.6.0 -> docs)
+    const arrivalOrder = [...packets].sort((a, b) => a.arrival - b.arrival).map((p) => p.target);
+    expect(arrivalOrder).toEqual(["themes", "sankey", "fix", "v0.6.0", "v0.6.0", "docs"]);
+
+    // Each non-initial commit flashes when its last incoming edge arrives
+    for (const commit of commits.slice(1)) {
+      const lastArrival = Math.max(...packets.filter((p) => p.target === commit.id).map((p) => p.arrival));
+      expect(Math.abs(commit.flash - lastArrival)).toBeLessThan(0.05);
+    }
+  });
+
+  it("animates edges with linkStyle in framed and embedded modes while keeping their style", async () => {
+    const src = "flowchart LR\n  a --> b --> c\n  linkStyle 0 stroke:#f00,stroke-width:4px";
+    const framed = renderAnimatedSvg(src);
+    expect(motions(framed)).toBe(2);
+    expect((framed.match(/class="mmd-flow"/g) ?? []).length).toBe(2);
+    expect(framed).toContain('data-id="L_a_b_0" style="stroke:#f00;stroke-width:4px;"');
+    // Packet for styled edge uses the linkStyle stroke color
+    expect(framed).toContain('fill="#f00"><animateMotion');
+
+    const { animateSvg } = await import("../src/embed.js");
+    const { render } = await import("pele/core");
+    await import("../src/diagrams.js");
+    const raw = render(src);
+    const embedded = animateSvg(raw.svg, raw.type);
+    expect(motions(embedded)).toBe(2);
+    expect((embedded.match(/class="mmd-flow"/g) ?? []).length).toBe(2);
+    expect(embedded).toContain('data-id="L_a_b_0" style="stroke:#f00;stroke-width:4px;"');
   });
 
   it("gives journeys, railroads and Ishikawa diagrams their own motion", () => {
