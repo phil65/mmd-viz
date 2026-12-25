@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { renderAnimatedSvg } from "./animate.js";
+import { parseMeta } from "./markdown.js";
 import { renderMindmapSvg } from "./mindmap-svg.js";
 import { THEME_NAMES, type AnimateOptions, type ThemeName } from "./themes.js";
-
-import { basename } from "node:path";
 
 const HELP = `mmd-viz — Turn Mermaid diagrams into zero-JS styled & animated SVGs
 
@@ -31,19 +31,134 @@ Options:
   -h, --help              Show this help
 `;
 
-interface Block {
+export interface Block {
   kind: "mermaid" | "mindmap";
   source: string;
+  meta: string;
 }
 
-function extractBlocks(markdown: string): Block[] {
-  const blocks: Block[] = [];
-  const regex = /^```(mermaid|markmap)[^\n]*\n([\s\S]*?)^```/gm;
-  for (const match of markdown.matchAll(regex)) {
-    if (match[2]?.trim()) {
-      blocks.push({ kind: match[1] === "markmap" ? "mindmap" : "mermaid", source: match[2].trim() });
+const LIST_ITEM_RE = /^([ \t]*)([-*+]|\d{1,9}[.)])(?:([ \t]+)(.*)|[ \t]*)$/;
+const FENCE_OPEN_RE = /^([ \t]*)(`{3,}|~{3,})(.*)$/;
+
+function indentWidth(whitespace: string): number {
+  let width = 0;
+  for (const ch of whitespace) width = ch === "\t" ? width + 4 - (width % 4) : width + 1;
+  return width;
+}
+
+function stripIndent(line: string, cols: number): string {
+  if (cols <= 0) return line;
+  let removed = 0;
+  let i = 0;
+  while (i < line.length && removed < cols) {
+    const ch = line[i];
+    if (ch === " ") {
+      removed += 1;
+      i++;
+    } else if (ch === "\t") {
+      const step = 4 - (removed % 4);
+      if (removed + step > cols) {
+        return " ".repeat(removed + step - cols) + line.slice(i + 1);
+      }
+      removed += step;
+      i++;
+    } else {
+      break;
     }
   }
+  return line.slice(i);
+}
+
+/**
+ * Extracts fenced `mermaid` and `markmap` blocks from Markdown following CommonMark
+ * fencing rules (backticks or tildes, nesting via longer fences, indented fences inside
+ * list items, and fence info/meta options).
+ */
+export function extractBlocks(markdown: string): Block[] {
+  const blocks: Block[] = [];
+  const listStack: Array<{ markerIndent: number; contentIndent: number }> = [];
+  let openFence: {
+    char: "`" | "~";
+    length: number;
+    indent: number;
+    containerIndent: number;
+    kind: "mermaid" | "mindmap" | null;
+    meta: string;
+    lines: string[];
+  } | null = null;
+
+  const flush = () => {
+    if (!openFence) return;
+    if (openFence.kind !== null) {
+      const source = openFence.lines.join("\n").trim();
+      if (source) blocks.push({ kind: openFence.kind, source, meta: openFence.meta });
+    }
+    openFence = null;
+  };
+
+  for (const line of markdown.split(/\r?\n/)) {
+    const leadingWs = /^[ \t]*/.exec(line)?.[0] ?? "";
+    const lineIndent = indentWidth(leadingWs);
+
+    if (openFence !== null) {
+      const rest = line.slice(leadingWs.length);
+      const maxCloseIndent = Math.max(openFence.indent, openFence.containerIndent + 3);
+      if (
+        lineIndent <= maxCloseIndent &&
+        rest.length >= openFence.length &&
+        rest[0] === openFence.char &&
+        new RegExp(`^${openFence.char}{${openFence.length},}[ \\t]*$`).test(rest)
+      ) {
+        flush();
+      } else {
+        openFence.lines.push(stripIndent(line, openFence.indent));
+      }
+      continue;
+    }
+
+    if (!line.trim()) continue;
+
+    // Update open list-item stack based on indentation
+    const listMatch = LIST_ITEM_RE.exec(line);
+    if (listMatch) {
+      const markerIndent = indentWidth(listMatch[1] ?? "");
+      while (listStack.length > 0 && listStack.at(-1)!.markerIndent >= markerIndent) listStack.pop();
+      const markerLen = (listMatch[2] ?? "").length;
+      const gap = listMatch[3] ? indentWidth(listMatch[3]) : 1;
+      const hasContent = (listMatch[4] ?? "").trim().length > 0;
+      const contentIndent = markerIndent + markerLen + (hasContent && gap <= 4 ? gap : 1);
+      listStack.push({ markerIndent, contentIndent });
+      continue;
+    }
+
+    while (listStack.length > 0 && listStack.at(-1)!.contentIndent > lineIndent) listStack.pop();
+
+    const containerIndent = listStack.at(-1)?.contentIndent ?? 0;
+    if (lineIndent <= containerIndent + 3) {
+      const fenceMatch = FENCE_OPEN_RE.exec(line);
+      if (fenceMatch) {
+        const marker = fenceMatch[2] ?? "```";
+        const char = marker[0] as "`" | "~";
+        const info = (fenceMatch[3] ?? "").trim();
+        // CommonMark §4.5: backtick info strings cannot contain backticks
+        if (char === "`" && info.includes("`")) continue;
+        const sep = info.search(/[ \t]/);
+        const lang = sep < 0 ? info : info.slice(0, sep);
+        const meta = sep < 0 ? "" : info.slice(sep + 1).trim();
+        const kind = lang === "mermaid" ? "mermaid" : lang === "markmap" ? "mindmap" : null;
+        openFence = {
+          char,
+          length: marker.length,
+          indent: lineIndent,
+          containerIndent,
+          kind,
+          meta,
+          lines: [],
+        };
+      }
+    }
+  }
+  flush();
   return blocks;
 }
 
@@ -66,43 +181,106 @@ function collectMmdFiles(dir: string): string[] {
   return results.sort();
 }
 
-function main(): void {
-  const { values, positionals } = parseArgs({
-    allowPositionals: true,
-    options: {
-      output: { type: "string", short: "o" },
-      title: { type: "string" },
-      footer: { type: "string" },
-      theme: { type: "string" },
-      speed: { type: "string" },
-      transparent: { type: "boolean", default: false },
-      static: { type: "boolean", default: false },
-      prefix: { type: "string" },
-      mindmap: { type: "boolean", default: false },
-      "expand-level": { type: "string" },
-      help: { type: "boolean", short: "h", default: false },
-    },
+export interface BatchEntry {
+  file: string;
+  outFile: string;
+}
+
+/**
+ * Computes output SVG paths for batch mode. When a `.mmd` and `.mindmap.md` share
+ * the same stem in one directory, the mind map is written as `<stem>.mindmap.svg`
+ * so neither file overwrites the other.
+ */
+export function planBatchOutputs(rootDir: string, outRoot: string, files: readonly string[]): BatchEntry[] {
+  const stemOf = (file: string) => relative(rootDir, file).replace(/(\.mindmap\.md|\.mmd)$/i, "");
+  const stemCounts = new Map<string, number>();
+  for (const file of files) {
+    const stem = stemOf(file);
+    stemCounts.set(stem, (stemCounts.get(stem) ?? 0) + 1);
+  }
+  return files.map((file) => {
+    const stem = stemOf(file);
+    const suffix = (stemCounts.get(stem) ?? 0) > 1 && isMindmapFile(file) ? ".mindmap.svg" : ".svg";
+    return { file, outFile: join(outRoot, `${stem}${suffix}`) };
   });
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+export interface CliIo {
+  stdout: (chunk: string) => void;
+  stderr: (chunk: string) => void;
+  stdinText?: () => string;
+  stdinIsTTY?: boolean;
+}
+
+export function runCli(
+  args: string[],
+  io: CliIo = {
+    stdout: (chunk) => process.stdout.write(chunk),
+    stderr: (chunk) => process.stderr.write(chunk),
+    stdinText: () => readFileSync(0, "utf8"),
+    stdinIsTTY: Boolean(process.stdin.isTTY),
+  },
+): number {
+  let values: {
+    output?: string;
+    title?: string;
+    footer?: string;
+    theme?: string;
+    speed?: string;
+    transparent: boolean;
+    static: boolean;
+    prefix?: string;
+    mindmap: boolean;
+    "expand-level"?: string;
+    help: boolean;
+  };
+  let positionals: string[];
+  try {
+    const parsed = parseArgs({
+      args,
+      allowPositionals: true,
+      options: {
+        output: { type: "string", short: "o" },
+        title: { type: "string" },
+        footer: { type: "string" },
+        theme: { type: "string" },
+        speed: { type: "string" },
+        transparent: { type: "boolean", default: false },
+        static: { type: "boolean", default: false },
+        prefix: { type: "string" },
+        mindmap: { type: "boolean", default: false },
+        "expand-level": { type: "string" },
+        help: { type: "boolean", short: "h", default: false },
+      },
+    });
+    values = parsed.values;
+    positionals = parsed.positionals;
+  } catch (err) {
+    io.stderr(`Error: ${errorMessage(err)}\n`);
+    return 1;
+  }
 
   if (values.help) {
-    process.stdout.write(HELP);
-    return;
+    io.stdout(HELP);
+    return 0;
   }
 
   const theme = (values.theme ?? "dark") as ThemeName;
   if (!THEME_NAMES.includes(theme)) {
-    process.stderr.write(`Error: Invalid --theme "${theme}". Expected one of: ${THEME_NAMES.join(", ")}.\n`);
-    process.exitCode = 1;
-    return;
+    io.stderr(`Error: Invalid --theme "${theme}". Expected one of: ${THEME_NAMES.join(", ")}.\n`);
+    return 1;
   }
 
   let speed = 1;
   if (values.speed !== undefined) {
     speed = Number.parseFloat(values.speed);
     if (!Number.isFinite(speed) || speed <= 0) {
-      process.stderr.write(`Error: Invalid --speed "${values.speed}". Expected a positive number.\n`);
-      process.exitCode = 1;
-      return;
+      io.stderr(`Error: Invalid --speed "${values.speed}". Expected a positive number.\n`);
+      return 1;
     }
   }
 
@@ -110,11 +288,8 @@ function main(): void {
   if (values["expand-level"] !== undefined) {
     expandLevel = Number.parseInt(values["expand-level"], 10);
     if (!Number.isInteger(expandLevel) || expandLevel < 0) {
-      process.stderr.write(
-        `Error: Invalid --expand-level "${values["expand-level"]}". Expected a whole number >= 0.\n`,
-      );
-      process.exitCode = 1;
-      return;
+      io.stderr(`Error: Invalid --expand-level "${values["expand-level"]}". Expected a whole number >= 0.\n`);
+      return 1;
     }
   }
 
@@ -139,71 +314,124 @@ function main(): void {
   if (inputPath === "extract") {
     const mdPath = positionals[1];
     if (!mdPath) {
-      process.stderr.write("Error: Provide a Markdown file path: mmd-viz extract <file.md>\n");
-      process.exitCode = 1;
-      return;
+      io.stderr("Error: Provide a Markdown file path: mmd-viz extract <file.md>\n");
+      return 1;
     }
-    const mdContent = readFileSync(mdPath, "utf8");
+    let mdContent: string;
+    try {
+      mdContent = readFileSync(mdPath, "utf8");
+    } catch (err) {
+      io.stderr(`${mdPath}: ${errorMessage(err)}\n`);
+      return 1;
+    }
     const blocks = extractBlocks(mdContent);
     if (blocks.length === 0) {
-      process.stderr.write(`No \`\`\`mermaid or \`\`\`markmap blocks found in ${mdPath}\n`);
-      return;
+      io.stderr(`No \`\`\`mermaid or \`\`\`markmap blocks found in ${mdPath}\n`);
+      return 0;
     }
     const outDir = values.output ? resolve(values.output) : dirname(resolve(mdPath));
     mkdirSync(outDir, { recursive: true });
     const stem = basename(mdPath).replace(/\.[^.]+$/, "");
+    let exitCode = 0;
     blocks.forEach((block, idx) => {
       const outFile = join(outDir, `${stem}-${idx + 1}.svg`);
-      const svg = render(block.source, block.kind === "mindmap", {
-        ...opts,
-        idPrefix: `${opts.idPrefix ?? "mmd"}-${idx + 1}`,
-      });
-      writeFileSync(outFile, svg, "utf8");
-      process.stdout.write(`${mdPath}[${idx + 1}] -> ${outFile}\n`);
+      try {
+        const svg = render(block.source, block.kind === "mindmap", {
+          ...opts,
+          ...parseMeta(block.meta),
+          idPrefix: `${opts.idPrefix ?? "mmd"}-${idx + 1}`,
+        });
+        writeFileSync(outFile, svg, "utf8");
+        io.stdout(`${mdPath}[${idx + 1}] -> ${outFile}\n`);
+      } catch (err) {
+        io.stderr(`${mdPath}[${idx + 1}]: ${errorMessage(err)}\n`);
+        exitCode = 1;
+      }
     });
-    return;
+    return exitCode;
   }
 
-  // Directory batch mode: convert all *.mmd recursively
-  if (inputPath && inputPath !== "-" && statSync(inputPath).isDirectory()) {
-    const rootDir = resolve(inputPath);
-    const outRoot = values.output ? resolve(values.output) : rootDir;
-    const files = collectMmdFiles(rootDir);
-    if (files.length === 0) {
-      process.stderr.write(`No .mmd or ${MINDMAP_SUFFIX} files found in ${inputPath}\n`);
-      return;
+  // Directory batch mode: convert all *.mmd and *.mindmap.md recursively
+  if (inputPath && inputPath !== "-") {
+    let isDir: boolean;
+    try {
+      isDir = statSync(inputPath).isDirectory();
+    } catch (err) {
+      io.stderr(`${inputPath}: ${errorMessage(err)}\n`);
+      return 1;
     }
-    for (const file of files) {
-      const rel = relative(rootDir, file).replace(/(\.mindmap\.md|\.mmd)$/i, ".svg");
-      const outFile = join(outRoot, rel);
-      mkdirSync(dirname(outFile), { recursive: true });
-      const svg = render(readFileSync(file, "utf8"), isMindmapFile(file));
-      writeFileSync(outFile, svg, "utf8");
-      process.stdout.write(`${file} -> ${outFile}\n`);
+    if (isDir) {
+      const rootDir = resolve(inputPath);
+      const outRoot = values.output ? resolve(values.output) : rootDir;
+      const files = collectMmdFiles(rootDir);
+      if (files.length === 0) {
+        io.stderr(`No .mmd or ${MINDMAP_SUFFIX} files found in ${inputPath}\n`);
+        return 0;
+      }
+      const plan = planBatchOutputs(rootDir, outRoot, files);
+      const seenOut = new Map<string, string>();
+      let exitCode = 0;
+      for (const { file, outFile } of plan) {
+        const prev = seenOut.get(outFile);
+        if (prev !== undefined) {
+          io.stderr(`Error: Output path collision for ${outFile} (${prev} and ${file}).\n`);
+          exitCode = 1;
+          continue;
+        }
+        seenOut.set(outFile, file);
+        try {
+          const svg = render(readFileSync(file, "utf8"), isMindmapFile(file));
+          mkdirSync(dirname(outFile), { recursive: true });
+          writeFileSync(outFile, svg, "utf8");
+          io.stdout(`${file} -> ${outFile}\n`);
+        } catch (err) {
+          io.stderr(`${file}: ${errorMessage(err)}\n`);
+          exitCode = 1;
+        }
+      }
+      return exitCode;
     }
-    return;
   }
 
   let source: string;
-  if (inputPath && inputPath !== "-") {
-    source = readFileSync(inputPath, "utf8");
-  } else if (!process.stdin.isTTY) {
-    source = readFileSync(0, "utf8");
-  } else {
-    process.stderr.write("Error: Provide an input file, directory, or pipe Mermaid source on stdin.\n\n");
-    process.stderr.write(HELP);
-    process.exitCode = 1;
-    return;
-  }
+  const label = inputPath && inputPath !== "-" ? inputPath : "stdin";
+  try {
+    if (inputPath && inputPath !== "-") {
+      source = readFileSync(inputPath, "utf8");
+    } else if (!io.stdinIsTTY) {
+      source = (io.stdinText ?? (() => readFileSync(0, "utf8")))();
+    } else {
+      io.stderr("Error: Provide an input file, directory, or pipe Mermaid source on stdin.\n\n");
+      io.stderr(HELP);
+      return 1;
+    }
 
-  const svg = render(source, values.mindmap || (inputPath !== undefined && isMindmapFile(inputPath)));
+    const svg = render(source, values.mindmap || (inputPath !== undefined && isMindmapFile(inputPath)));
 
-  if (values.output) {
-    mkdirSync(dirname(resolve(values.output)), { recursive: true });
-    writeFileSync(values.output, svg, "utf8");
-  } else {
-    process.stdout.write(svg);
+    if (values.output) {
+      mkdirSync(dirname(resolve(values.output)), { recursive: true });
+      writeFileSync(values.output, svg, "utf8");
+    } else {
+      io.stdout(svg);
+    }
+    return 0;
+  } catch (err) {
+    io.stderr(`${label}: ${errorMessage(err)}\n`);
+    return 1;
   }
 }
 
-main();
+function isDirectRun(): boolean {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try {
+    return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isDirectRun()) {
+  const code = runCli(process.argv.slice(2));
+  if (code !== 0) process.exitCode = code;
+}
