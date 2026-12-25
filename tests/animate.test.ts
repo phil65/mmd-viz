@@ -259,4 +259,17 @@ describe("renderAnimatedSvg", () => {
     const fills = [...svg.matchAll(/^ *(.*\.pele-edge-label text.*) \{.*[ ;]fill:/gm)].map((m) => m[1]);
     expect(fills).toEqual([".mmd-root .pele-edge-label text:not([fill])"]);
   });
+
+  it("keeps the bars of forks and joins as pele draws them", () => {
+    const state = renderAnimatedSvg(
+      "stateDiagram-v2\n  state fork <<fork>>\n  state join <<join>>\n  [*] --> fork\n  fork --> A\n  A --> join",
+    );
+    const flowchart = renderAnimatedSvg("flowchart LR\n  A@{shape: fork} --> B");
+    const bars = [state, flowchart].flatMap((svg) => [
+      ...svg.matchAll(/<g class="pele-node pele-(?:state|shape)-(?:fork|join)"[^>]*>(.*?)<\/g>/g),
+    ]);
+    expect(bars).toHaveLength(3);
+    for (const [, body] of bars) expect(body).toMatch(/^<rect [^>]*rx="2" fill="var\(--_l\)"[^>]*\/>$/);
+    expect(state).toMatch(/<g class="pele-node pele-state"[^>]*><rect [^>]*class="mmd-card"/);
+  });
 });

@@ -124,12 +124,14 @@ export function applyMotion(source: string, options: MotionOptions): Motion {
       if (isHub) nodeIsHub.add(nodeId);
 
       const rectMatch = body.match(/<rect\s+x="([^"]+)"\s+y="([^"]+)"\s+width="([^"]+)"\s+height="([^"]+)"([^>]*)\/>/);
+      // The bar of a fork or join is pele's line color, not a box for text
+      const isBar = rectMatch?.[5]?.includes('fill="var(--_l)"') ?? false;
       let upgradedBody = body;
-      const chip = panelColor ? chipBody(body, color, !attached(nodeId)) : null;
+      const chip = panelColor && !isBar ? chipBody(body, color, !attached(nodeId)) : null;
 
       if (chip) {
         upgradedBody = chip;
-      } else if (rectMatch && rectMatch[1] && rectMatch[2] && rectMatch[3] && rectMatch[4]) {
+      } else if (!isBar && rectMatch && rectMatch[1] && rectMatch[2] && rectMatch[3] && rectMatch[4]) {
         const rx = Number.parseFloat(rectMatch[1]);
         const ry = Number.parseFloat(rectMatch[2]);
         const rw = Number.parseFloat(rectMatch[3]);
