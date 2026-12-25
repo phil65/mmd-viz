@@ -39,6 +39,7 @@ export interface Block {
 
 const LIST_ITEM_RE = /^([ \t]*)([-*+]|\d{1,9}[.)])(?:([ \t]+)(.*)|[ \t]*)$/;
 const FENCE_OPEN_RE = /^([ \t]*)(`{3,}|~{3,})(.*)$/;
+const QUOTE_RE = /^[ \t]*> ?(.*)$/;
 
 function indentWidth(whitespace: string): number {
   let width = 0;
@@ -69,19 +70,32 @@ function stripIndent(line: string, cols: number): string {
   return line.slice(i);
 }
 
+/** Removes `depth` block quote markers; `null` when the line has fewer, so the quote has ended. */
+function stripQuotes(line: string, depth: number): string | null {
+  let rest = line;
+  for (let i = 0; i < depth; i++) {
+    const quote = QUOTE_RE.exec(rest);
+    if (!quote) return null;
+    rest = quote[1] ?? "";
+  }
+  return rest;
+}
+
 /**
  * Extracts fenced `mermaid` and `markmap` blocks from Markdown following CommonMark
- * fencing rules (backticks or tildes, nesting via longer fences, indented fences inside
- * list items, and fence info/meta options).
+ * fencing rules (backticks or tildes, nesting via longer fences, fences inside list items
+ * and block quotes, and fence info/meta options).
  */
 export function extractBlocks(markdown: string): Block[] {
   const blocks: Block[] = [];
-  const listStack: Array<{ markerIndent: number; contentIndent: number }> = [];
+  /** The open list items, for each block quote depth. */
+  const listStacks: Array<Array<{ markerIndent: number; contentIndent: number }>> = [];
   let openFence: {
     char: "`" | "~";
     length: number;
     indent: number;
     containerIndent: number;
+    quoteDepth: number;
     kind: "mermaid" | "mindmap" | null;
     meta: string;
     lines: string[];
@@ -96,52 +110,67 @@ export function extractBlocks(markdown: string): Block[] {
     openFence = null;
   };
 
-  for (const line of markdown.split(/\r?\n/)) {
-    const leadingWs = /^[ \t]*/.exec(line)?.[0] ?? "";
-    const lineIndent = indentWidth(leadingWs);
-
+  for (const rawLine of markdown.split(/\r?\n/)) {
     if (openFence !== null) {
-      const rest = line.slice(leadingWs.length);
-      const maxCloseIndent = Math.max(openFence.indent, openFence.containerIndent + 3);
-      if (
-        lineIndent <= maxCloseIndent &&
-        rest.length >= openFence.length &&
-        rest[0] === openFence.char &&
-        new RegExp(`^${openFence.char}{${openFence.length},}[ \\t]*$`).test(rest)
-      ) {
-        flush();
-      } else {
-        openFence.lines.push(stripIndent(line, openFence.indent));
+      const line = stripQuotes(rawLine, openFence.quoteDepth);
+      if (line !== null) {
+        const leadingWs = /^[ \t]*/.exec(line)?.[0] ?? "";
+        const rest = line.slice(leadingWs.length);
+        const maxCloseIndent = Math.max(openFence.indent, openFence.containerIndent + 3);
+        if (
+          indentWidth(leadingWs) <= maxCloseIndent &&
+          rest.length >= openFence.length &&
+          rest[0] === openFence.char &&
+          new RegExp(`^${openFence.char}{${openFence.length},}[ \\t]*$`).test(rest)
+        ) {
+          flush();
+        } else {
+          openFence.lines.push(stripIndent(line, openFence.indent));
+        }
+        continue;
       }
-      continue;
+      flush();
     }
 
-    if (!line.trim()) continue;
+    // A line can open several containers before its content: `- > 1. ```mermaid`
+    let line = rawLine;
+    let quoteDepth = 0;
+    while (line.trim()) {
+      const lineIndent = indentWidth(/^[ \t]*/.exec(line)?.[0] ?? "");
+      const listStack = (listStacks[quoteDepth] ??= []);
 
-    // Update open list-item stack based on indentation
-    const listMatch = LIST_ITEM_RE.exec(line);
-    if (listMatch) {
-      const markerIndent = indentWidth(listMatch[1] ?? "");
-      while (listStack.length > 0 && listStack.at(-1)!.markerIndent >= markerIndent) listStack.pop();
-      const markerLen = (listMatch[2] ?? "").length;
-      const gap = listMatch[3] ? indentWidth(listMatch[3]) : 1;
-      const hasContent = (listMatch[4] ?? "").trim().length > 0;
-      const contentIndent = markerIndent + markerLen + (hasContent && gap <= 4 ? gap : 1);
-      listStack.push({ markerIndent, contentIndent });
-      continue;
-    }
+      // Update open list-item stack based on indentation
+      const listMatch = LIST_ITEM_RE.exec(line);
+      if (listMatch) {
+        while (listStack.length > 0 && listStack.at(-1)!.markerIndent >= lineIndent) listStack.pop();
+        const markerEnd = lineIndent + (listMatch[2] ?? "").length;
+        const gap = listMatch[3] ? indentWidth(listMatch[3]) : 1;
+        const content = listMatch[4] ?? "";
+        const hasContent = content.trim().length > 0;
+        listStack.push({ markerIndent: lineIndent, contentIndent: markerEnd + (hasContent && gap <= 4 ? gap : 1) });
+        // Quotes of an earlier item are closed
+        listStacks.length = quoteDepth + 1;
+        line = " ".repeat(markerEnd + gap) + content;
+        continue;
+      }
 
-    while (listStack.length > 0 && listStack.at(-1)!.contentIndent > lineIndent) listStack.pop();
+      while (listStack.length > 0 && listStack.at(-1)!.contentIndent > lineIndent) listStack.pop();
 
-    const containerIndent = listStack.at(-1)?.contentIndent ?? 0;
-    if (lineIndent <= containerIndent + 3) {
+      const containerIndent = listStack.at(-1)?.contentIndent ?? 0;
+      if (lineIndent > containerIndent + 3) break;
+      const quoteMatch = QUOTE_RE.exec(line);
+      if (quoteMatch) {
+        quoteDepth++;
+        line = quoteMatch[1] ?? "";
+        continue;
+      }
       const fenceMatch = FENCE_OPEN_RE.exec(line);
       if (fenceMatch) {
         const marker = fenceMatch[2] ?? "```";
         const char = marker[0] as "`" | "~";
         const info = (fenceMatch[3] ?? "").trim();
         // CommonMark §4.5: backtick info strings cannot contain backticks
-        if (char === "`" && info.includes("`")) continue;
+        if (char === "`" && info.includes("`")) break;
         const sep = info.search(/[ \t]/);
         const lang = sep < 0 ? info : info.slice(0, sep);
         const meta = sep < 0 ? "" : info.slice(sep + 1).trim();
@@ -151,12 +180,16 @@ export function extractBlocks(markdown: string): Block[] {
           length: marker.length,
           indent: lineIndent,
           containerIndent,
+          quoteDepth,
           kind,
           meta,
           lines: [],
         };
       }
+      break;
     }
+    // A blank line, or one with fewer markers, ends the deeper quotes
+    listStacks.length = quoteDepth + 1;
   }
   flush();
   return blocks;
