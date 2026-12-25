@@ -83,6 +83,40 @@ second line
   it("counts descendants", () => {
     expect(countDescendants(parseOutline("# R\n- a\n  - b\n- c").root)).toBe(3);
   });
+
+  it("ignores HTML comments (leading and multiline) and code blocks inside nested lists", () => {
+    // 1. Leading comment above the only heading does not create an empty root
+    const leading = parseOutline("<!-- markdownlint-disable -->\n# Title\n## A");
+    expect(lines(leading.root)).toEqual(["0 Title", "  0.0 A"]);
+    expect(leading.root.source?.line).toBe(1);
+
+    // 2. Multiline HTML comment does not become a node, preserving line numbers
+    const multiline = parseOutline("# Title\n<!-- TODO: rewrite\nhidden\n-->\n## A");
+    expect(lines(multiline.root)).toEqual(["0 Title", "  0.0 A"]);
+    expect(multiline.root.children[0]?.source?.line).toBe(4);
+
+    // 3. Fenced code block indented 4+ spaces inside a nested list item is skipped
+    const nestedCode = parseOutline("- a\n  - b\n\n    ```sh\n    # install\n    run x\n    ```\n  - c");
+    expect(lines(nestedCode.root)).toEqual(["0 a", "  0.0 b", "  0.1 c"]);
+    expect(nestedCode.root.children[0]?.source?.end).toBe(6);
+
+    // 4. HTML comment markers inside a fenced code block do not start an HTML comment
+    const codeWithComment = parseOutline("# Title\n```html\n<!-- not closed\n```\n## After");
+    expect(lines(codeWithComment.root)).toEqual(["0 Title", "  0.0 After"]);
+  });
+
+  it("keeps HTML tags and links untouched inside inline code spans", () => {
+    const { root } = parseOutline(
+      "# T\n- Use `Map<K, V>` here\n- `<div>`\n- `[x](y)`\n- ``a `<T>` b``\n- [`code`](https://example.com)",
+    );
+    expect(root.children.map((node) => node.content)).toEqual([
+      "Use `Map<K, V>` here",
+      "`<div>`",
+      "`[x](y)`",
+      "``a `<T>` b``",
+      "`code`",
+    ]);
+  });
 });
 
 describe("markdownToMindmap", () => {
