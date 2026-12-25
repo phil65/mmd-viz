@@ -220,3 +220,17 @@ describe("removing down to one top-level node", () => {
     expect(parseOutline(out).root.content).toBe("a");
   });
 });
+
+describe("a file with a byte order mark", () => {
+  it("reads and edits it like one without, and keeps the mark", () => {
+    const bom = "\uFEFF";
+    for (const md of ["# Plan\n\n- a\n- b\n", "- a\n- b\n", "---\ntitle: T\n---\n- a\n- b\n"]) {
+      expect(parseOutline(bom + md)).toEqual(parseOutline(md));
+      expect(renameOutlineNode(bom + md, "0", "New")).toBe(bom + renameOutlineNode(md, "0", "New"));
+      expect(renameOutlineNode(bom + md, "0.0", "New")).toBe(bom + renameOutlineNode(md, "0.0", "New"));
+      expect(removeOutlineNode(bom + md, "0.0")).toBe(bom + removeOutlineNode(md, "0.0"));
+      const added = addOutlineChild(md, "0", "c");
+      expect(addOutlineChild(bom + md, "0", "c")).toEqual({ ...added, markdown: bom + added.markdown });
+    }
+  });
+});

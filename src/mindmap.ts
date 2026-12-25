@@ -132,7 +132,7 @@ function stripFrontmatter(markdown: string): {
   lines: number;
 } {
   const match = FRONTMATTER.exec(markdown);
-  if (!match) return { title: undefined, body: markdown, lines: 0 };
+  if (!match) return { title: undefined, body: markdown.replace(/^\uFEFF/, ""), lines: 0 };
   const titleLine = /^title:[ \t]*(.*)$/m.exec(match[1] ?? "");
   const title = unquote(titleLine?.[1]?.trim() ?? "") || undefined;
   return {
