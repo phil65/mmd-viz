@@ -440,6 +440,11 @@ export function interactive(svg: SVGSVGElement, options: InteractiveOptions = {}
     state.step = state.steps === 0 ? -1 : Math.max(-1, Math.min(step, state.steps - 1));
     svg.classList.toggle(STEPPING, state.step >= 0);
     if (state.step >= 0) {
+      if (state.focus !== null) {
+        clear(ON);
+        svg.classList.remove(FOCUS);
+        state.focus = null;
+      }
       edges.forEach((edge, index) => {
         if (index > state.step) return;
         const name = index === state.step ? NOW : PAST;
