@@ -1,5 +1,5 @@
 import type { DiagramModel } from "pele";
-import { render } from "pele/core";
+import { parse, render } from "pele/core";
 import "./diagrams.js";
 import { applyMotion, clampSpeed, DEFAULT_ACCENT, sanitizeIdPrefix } from "./motion.js";
 import { THEMES, type AnimateOptions, type ThemePalette } from "./themes.js";
@@ -31,7 +31,9 @@ export function renderAnimatedSvg(mermaidSource: string | DiagramModel, options:
   const padBottom = options.footer ? 76 : 48;
   const pfx = sanitizeIdPrefix(options.idPrefix ?? "mmd");
 
-  const { svg: rawSvg, width, height, type: diagramType } = render(mermaidSource);
+  const model = typeof mermaidSource === "string" ? parse(mermaidSource) : mermaidSource;
+  const { svg: rawSvg, width, height, type: diagramType } = render(model);
+  const titledNodes = explicitBreakNodes(model);
 
   const innerMatch = rawSvg.match(/^<svg[^>]*>([\s\S]*)<\/svg>$/);
   if (!innerMatch || innerMatch[1] === undefined) {
@@ -47,13 +49,16 @@ export function renderAnimatedSvg(mermaidSource: string | DiagramModel, options:
     animate,
     style: "framed",
     wireBaseOpacity: palette.wireBaseOpacity,
+    titledNodes,
   });
   inner = motion.inner;
   const extraDefs = motion.defs;
 
   // 3. Wrap into final padded canvas with CSS-variable themes
-  const minTitleW = options.title ? Math.ceil(options.title.length * 10.2 + 64) : 0;
-  const minFooterW = options.footer ? Math.ceil(options.footer.length * 7.8 + 96) : 0;
+  const titleW = options.title ? measureTextWidth(options.title, 10.2, 16) : 0;
+  const footerW = options.footer ? measureTextWidth(options.footer, 7.8, 12.8) : 0;
+  const minTitleW = options.title ? Math.ceil(titleW + 64) : 0;
+  const minFooterW = options.footer ? Math.ceil(footerW + 96) : 0;
   const totalW = Math.round(Math.max(width + padX * 2, minTitleW, minFooterW));
   const totalH = Math.round(height + padTop + padBottom);
   const offsetX = Math.round((totalW - width) / 2);
@@ -63,7 +68,7 @@ export function renderAnimatedSvg(mermaidSource: string | DiagramModel, options:
     ? `<text x="${totalW / 2}" y="42" text-anchor="middle" class="${pfx}-title">${escapeXml(options.title)}</text>`
     : "";
 
-  const footerPillWidth = options.footer ? Math.min(totalW - 64, Math.max(300, options.footer.length * 7.8 + 48)) : 0;
+  const footerPillWidth = options.footer ? Math.min(totalW - 64, Math.max(300, footerW + 48)) : 0;
 
   const footerEl = options.footer
     ? [
@@ -72,18 +77,20 @@ export function renderAnimatedSvg(mermaidSource: string | DiagramModel, options:
       ].join("\n  ")
     : "";
 
-  // Flowcharts: a bold title line over a muted subtitle. Mind maps: pele's Markdown labels
-  // as they are, and eight branch colors.
+  // Flowcharts: a bold title line over a muted subtitle (only when explicitly broken with <br/>).
+  // Mind maps: pele's Markdown labels as they are, and eight branch colors.
   const labelCss = isMindmap
     ? `
-      .pele-root .pele-label { font-weight: 600; }`
+      .${pfx}-root .pele-root .pele-label { font-weight: 600; }`
     : `
-      .pele-label tspan:first-child { font-size: 14.5px; font-weight: 700; fill: var(--mv-fg); }
-      .pele-label tspan:nth-child(n+2) { font-size: 11.5px; font-weight: 400; fill: var(--mv-muted); }`;
+      .${pfx}-root .${pfx}-titled .pele-label tspan:first-child { font-size: 14.5px; font-weight: 700; }
+      .${pfx}-root .${pfx}-titled .pele-label:not([style*="fill"]) tspan:first-child { fill: var(--mv-fg); }
+      .${pfx}-root .${pfx}-titled .pele-label tspan:nth-child(n+2) { font-size: 11.5px; font-weight: 400; }
+      .${pfx}-root .${pfx}-titled .pele-label:not([style*="fill"]) tspan:nth-child(n+2) { fill: var(--mv-muted); }`;
   // gitGraph branch labels sit on colored pills; mind maps use pele-branch for whole branches
   const branchCss = isMindmap
     ? ""
-    : `      .pele-branch .pele-label { font-size: 12px; font-weight: 700; fill: #070B14; }`;
+    : `      .${pfx}-root .pele-branch .pele-label { font-size: 12px; font-weight: 700; fill: #070B14; }`;
   const autoLightCss = isAuto
     ? `
       @media (prefers-color-scheme: light) {
@@ -109,7 +116,7 @@ export function renderAnimatedSvg(mermaidSource: string | DiagramModel, options:
   <circle cx="${Math.round(totalW * 0.26)}" cy="${Math.round(totalH * 0.36)}" r="${Math.round(totalW * 0.28)}" fill="url(#${pfx}-glow-l)"/>
   <circle cx="${Math.round(totalW * 0.74)}" cy="${Math.round(totalH * 0.64)}" r="${Math.round(totalW * 0.28)}" fill="url(#${pfx}-glow-r)"/>`;
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" class="${pfx}-root" viewBox="0 0 ${totalW} ${totalH}" width="${totalW}" height="${totalH}" role="img" aria-label="${escapeXml(label)}">
+  return `<svg xmlns="http://www.w3.org/2000/svg" class="${pfx}-root pele-${diagramType}" viewBox="0 0 ${totalW} ${totalH}" width="${totalW}" height="${totalH}" role="img" aria-label="${escapeXml(label)}">
   <defs>
     <style>
       .${pfx}-root {
@@ -137,16 +144,18 @@ export function renderAnimatedSvg(mermaidSource: string | DiagramModel, options:
       .${pfx}-title { font: 700 13px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 2px; fill: var(--mv-title); text-transform: uppercase; }
       .${pfx}-footer { font: 500 12px ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--mv-muted); }
       .${pfx}-stage { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: var(--mv-fg); }
-      .pele-label { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: var(--mv-fg); }${labelCss}
-      .pele-cluster-label { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; fill: var(--mv-muted); }
-      .pele-edge-label rect { fill: var(--mv-card); stroke: var(--mv-border); stroke-width: 1; rx: 6; }
-      .pele-edge-label text { font-size: 12px; font-weight: 600; fill: var(--mv-fg); }
+      .${pfx}-root .pele-label { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: var(--mv-fg); }${labelCss}
+      .${pfx}-root .pele-cluster-label { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; fill: var(--mv-muted); }
+      .${pfx}-root .pele-edge-label rect { fill: var(--mv-card); stroke: var(--mv-border); stroke-width: 1; rx: 6; }
+      .${pfx}-root .pele-edge-label text { font-size: 12px; font-weight: 600; fill: var(--mv-fg); }
 ${branchCss}
-      .pele-task .pele-label { font-size: 12px; font-weight: 700; fill: var(--mv-fg); }
-      .pele-task .pele-label[fill] { fill: #070B14; }
-      .pele-commit-label text { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; fill: var(--mv-muted); }
-      .${pfx}-hub-node .pele-label tspan:first-child { font-size: 16px; font-weight: 700; fill: var(--mv-fg); }
-      .${pfx}-hub-node .pele-label tspan:nth-child(n+2) { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; fill: var(--mv-title); }${motion.css}
+      .${pfx}-root .pele-task .pele-label { font-size: 12px; font-weight: 700; fill: var(--mv-fg); }
+      .${pfx}-root .pele-task .pele-label[fill] { fill: #070B14; }
+      .${pfx}-root .pele-commit-label text { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; fill: var(--mv-muted); }
+      .${pfx}-root .${pfx}-hub-node.${pfx}-titled .pele-label tspan:first-child { font-size: 16px; font-weight: 700; }
+      .${pfx}-root .${pfx}-hub-node.${pfx}-titled .pele-label:not([style*="fill"]) tspan:first-child { fill: var(--mv-fg); }
+      .${pfx}-root .${pfx}-hub-node.${pfx}-titled .pele-label tspan:nth-child(n+2) { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; }
+      .${pfx}-root .${pfx}-hub-node.${pfx}-titled .pele-label:not([style*="fill"]) tspan:nth-child(n+2) { fill: var(--mv-title); }${motion.css}
     </style>
     <pattern id="${pfx}-dots" width="28" height="28" patternUnits="userSpaceOnUse">
       <circle cx="1.5" cy="1.5" r="1" class="${pfx}-dot"/>
@@ -178,4 +187,72 @@ ${backgroundEls}
 
 function escapeXml(text: string): string {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+}
+
+const EXPLICIT_BREAK = /<br\s*\/?>|\\n|\n/i;
+
+/** Node ids in a parsed pele model whose raw label has an explicit line break. */
+function explicitBreakNodes(model: DiagramModel): Set<string> {
+  const titled = new Set<string>();
+  const raw = model as unknown as Record<string, unknown>;
+  if (raw.nodes instanceof Map) {
+    for (const [id, node] of raw.nodes.entries()) {
+      if (typeof id !== "string" || !node || typeof node !== "object") continue;
+      const rec = node as Record<string, unknown>;
+      const text = typeof rec.text === "string" ? rec.text : typeof rec.title === "string" ? rec.title : "";
+      if (EXPLICIT_BREAK.test(text)) titled.add(id);
+    }
+  }
+  if (raw.byId instanceof Map) {
+    for (const [id, block] of raw.byId.entries()) {
+      if (typeof id !== "string" || !block || typeof block !== "object") continue;
+      const label = (block as Record<string, unknown>).label;
+      if (typeof label === "string" && EXPLICIT_BREAK.test(label)) titled.add(id);
+    }
+  }
+  if (raw.states instanceof Map) {
+    for (const [id, state] of raw.states.entries()) {
+      if (typeof id !== "string" || !state || typeof state !== "object") continue;
+      const descriptions = (state as Record<string, unknown>).descriptions;
+      if (
+        Array.isArray(descriptions) &&
+        (descriptions.length > 1 || descriptions.some((d) => typeof d === "string" && EXPLICIT_BREAK.test(d)))
+      ) {
+        titled.add(id);
+      }
+    }
+  }
+  return titled;
+}
+
+function isWideCodePoint(cp: number): boolean {
+  return (
+    (cp >= 0x1100 && cp <= 0x115f) ||
+    cp === 0x2329 ||
+    cp === 0x232a ||
+    (cp >= 0x2e80 && cp <= 0x303e) ||
+    (cp >= 0x3040 && cp <= 0x33ff) ||
+    (cp >= 0x3400 && cp <= 0x4dbf) ||
+    (cp >= 0x4e00 && cp <= 0x9fff) ||
+    (cp >= 0xa000 && cp <= 0xa4cf) ||
+    (cp >= 0xa960 && cp <= 0xa97f) ||
+    (cp >= 0xac00 && cp <= 0xd7a3) ||
+    (cp >= 0xf900 && cp <= 0xfaff) ||
+    (cp >= 0xfe10 && cp <= 0xfe19) ||
+    (cp >= 0xfe30 && cp <= 0xfe6f) ||
+    (cp >= 0xff01 && cp <= 0xff60) ||
+    (cp >= 0xffe0 && cp <= 0xffe6) ||
+    (cp >= 0x1f300 && cp <= 0x1faff) ||
+    (cp >= 0x20000 && cp <= 0x3fffd)
+  );
+}
+
+function measureTextWidth(text: string, narrow: number, wide: number): number {
+  let width = 0;
+  for (const ch of text) {
+    const cp = ch.codePointAt(0) ?? 0;
+    if (cp === 0x200d || (cp >= 0xfe00 && cp <= 0xfe0f)) continue;
+    width += isWideCodePoint(cp) ? wide : narrow;
+  }
+  return width;
 }
