@@ -272,4 +272,17 @@ describe("renderAnimatedSvg", () => {
     for (const [, body] of bars) expect(body).toMatch(/^<rect [^>]*rx="2" fill="var\(--_l\)"[^>]*\/>$/);
     expect(state).toMatch(/<g class="pele-node pele-state"[^>]*><rect [^>]*class="mmd-card"/);
   });
+
+  it("draws open arrowheads and crosses in the color of their line", () => {
+    const svg = renderAnimatedSvg("sequenceDiagram\n  A->>B: one\n  B-)A: open\n  A-xB: cross\n  B->>A: two");
+    const colors = [...svg.matchAll(/<g class="pele-edge pele-message"[^>]*>(.*?)<\/g>/g)].map(([, edge = ""]) => {
+      const line = /<path id="[^"]*"[^>]* stroke="([^"]+)"/.exec(edge)?.[1];
+      const [head = ""] = /<path class="pele-marker"[^>]*>/.exec(edge) ?? [];
+      const stroke = / stroke="([^"]+)"/.exec(head)?.[1];
+      return [line, stroke === "none" ? / fill="([^"]+)"/.exec(head)?.[1] : stroke];
+    });
+    expect(colors).toHaveLength(4);
+    expect(new Set(colors.map(([line]) => line)).size).toBe(4);
+    for (const [line, head] of colors) expect(head).toBe(line);
+  });
 });
