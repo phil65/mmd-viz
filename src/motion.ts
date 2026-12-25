@@ -326,40 +326,75 @@ export function applyMotion(source: string, options: MotionOptions): Motion {
       );
     }
   } else if (isGitGraph) {
-    // History replays in order: one packet per edge, edge after edge
+    // History replays in chronological commit order: one packet per edge, edge after edge
+    const commitRegex =
+      /<g class="(pele-commit[^"]*)" data-id="([^"]+)">\s*<circle cx="([^"]+)" cy="([^"]+)" r="([^"]+)"([^>]*)\/>/g;
+    const commits = [...inner.matchAll(commitRegex)].map((m, index) => ({
+      index,
+      x: Number.parseFloat(m[3] ?? "0"),
+      y: Number.parseFloat(m[4] ?? "0"),
+    }));
+    const gitEdgeRegex = /<path class="(pele-edge[^"]*)" d="([^"]+)" stroke="([^"]+)"([^>]*)\/>/g;
+    const rawEdges = [...inner.matchAll(gitEdgeRegex)];
+    const gitEdges = rawEdges.length;
+    const targetOf = rawEdges.map((m) => {
+      const end = pathEndPoint(m[2] ?? "");
+      if (!end || commits.length === 0) return commits.length;
+      let best = commits[0]!;
+      let bestDist = Number.POSITIVE_INFINITY;
+      for (const c of commits) {
+        const dist = Math.hypot(c.x - end[0], c.y - end[1]);
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = c;
+        }
+      }
+      return best.index;
+    });
+    const order = rawEdges.map((_m, idx) => idx).sort((a, b) => targetOf[a]! - targetOf[b]! || a - b);
+    const slotOf = new Array<number>(gitEdges);
+    const lastSlotForCommit = new Map<number, number>();
+    order.forEach((rawIdx, slot) => {
+      slotOf[rawIdx] = slot;
+      const target = targetOf[rawIdx]!;
+      lastSlotForCommit.set(target, Math.max(lastSlotForCommit.get(target) ?? -1, slot));
+    });
+
     let gitEdgeIdx = 0;
-    const gitEdgeRegex = /<path class="(pele-edge[^"]*)" d="([^"]+)" stroke="([^"]+)"\/>/g;
-    const gitEdges = [...inner.matchAll(gitEdgeRegex)].length;
-    inner = inner.replace(gitEdgeRegex, (_full, cls: string, d: string, strokeVal: string) => {
+    inner = inner.replace(gitEdgeRegex, (_full, cls: string, d: string, strokeVal: string, extraAttrs: string) => {
       const idx = gitEdgeIdx++;
+      const slot = slotOf[idx] ?? idx;
       const pathId = `${pfx}-edge-${idx}`;
       const color = seriesAccent(strokeVal, idx);
+      const isDashed = extraAttrs.includes("stroke-dasharray");
 
-      if (animate) packets.push(relayPacket(pathId, idx, gitEdges, color, speed, 3.4));
+      if (animate) packets.push(relayPacket(pathId, slot, gitEdges, color, speed, 3.4));
 
-      const flowLayer = animate
-        ? `<path d="${d}" stroke="${color}" stroke-width="2.2" fill="none" class="${pfx}-flow"/>`
-        : "";
+      const flowLayer =
+        animate && !isDashed
+          ? `<path d="${d}" stroke="${color}" stroke-width="2.2" fill="none" class="${pfx}-flow"/>`
+          : "";
       // The branch's series stays readable where the line is recolored (mmd-viz/interactive)
       const series = /--pele-series-\d+/.exec(strokeVal)?.[0];
       const seriesAttr = series ? ` data-series="${series}"` : "";
       const edge = framed
-        ? `<path id="${pathId}" class="${cls}" d="${d}" stroke="${color}" stroke-opacity="0.45" stroke-width="2.2" fill="none"${seriesAttr}/>`
-        : `<path id="${pathId}" class="${cls}" d="${d}" stroke="${strokeVal}"/>`;
+        ? `<path id="${pathId}" class="${cls}" d="${d}" stroke="${color}" stroke-opacity="0.45" stroke-width="2.2" fill="none"${extraAttrs}${seriesAttr}/>`
+        : `<path id="${pathId}" class="${cls}" d="${d}" stroke="${strokeVal}"${extraAttrs}/>`;
       return `${edge}${flowLayer}`;
     });
 
     if (animate) {
-      // Each commit flashes as the replay reaches it
+      // Each commit flashes as its last incoming edge arrives
       let commitIdx = 0;
       inner = inner.replace(
-        /<g class="(pele-commit[^"]*)" data-id="([^"]+)">\s*<circle cx="([^"]+)" cy="([^"]+)" r="([^"]+)"([^>]*)\/>/g,
+        commitRegex,
         (full, _cls: string, _cid: string, cx: string, cy: string, r: string, attrs: string) => {
           const idx = commitIdx++;
           const color = seriesAccent(attrs, idx);
           const haloR = (Number.parseFloat(r) + 4.5).toFixed(1);
           const cycle = Math.max(gitEdges, 1) * RELAY_STEP;
-          const arrival = idx === 0 ? 0 : (idx - 1 + 0.88 - RELAY_LEAD) * RELAY_STEP;
+          const lastSlot = lastSlotForCommit.get(idx);
+          const arrival = lastSlot === undefined ? 0 : (lastSlot + 0.88 - RELAY_LEAD) * RELAY_STEP;
           const delay = ((arrival - 0.06 * cycle) / speed).toFixed(2);
           return `${full}<circle cx="${cx}" cy="${cy}" r="${haloR}" fill="none" stroke="${color}" stroke-width="1.6" class="${pfx}-flash" style="animation-duration:${(cycle / speed).toFixed(2)}s;animation-delay:${delay}s"/>`;
         },
@@ -367,7 +402,8 @@ export function applyMotion(source: string, options: MotionOptions): Motion {
     }
   } else if (!isStructure) {
     // Flowchart (`pele-edge`), sequence (`pele-edge pele-message`), state (`pele-edge pele-transition`), …
-    const edgeRegex = /<g class="(pele-edge[^"]*)" data-id="([^"]+)">\s*<path d="([^"]+)"([^>]*)\/>([\s\S]*?)<\/g>/g;
+    const edgeRegex =
+      /<g class="(pele-edge[^"]*)" data-id="([^"]+)"([^>]*)>\s*<path d="([^"]+)"([^>]*)\/>([\s\S]*?)<\/g>/g;
 
     const totalEdges = [...inner.matchAll(edgeRegex)].length;
     const sortedNodes = [...nodeColor.entries(), ...(panels?.clusterColor ?? [])].sort(
@@ -379,12 +415,19 @@ export function applyMotion(source: string, options: MotionOptions): Motion {
 
     inner = inner.replace(
       edgeRegex,
-      (_full, edgeClass: string, edgeId: string, d: string, pathAttrs: string, rest: string) => {
+      (_full, edgeClass: string, edgeId: string, groupAttrs: string, d: string, pathAttrs: string, rest: string) => {
         const idx = edgeIndex++;
         const pathId = `${pfx}-edge-${idx}`;
 
+        const groupStyle = /\sstyle="([^"]*)"/.exec(groupAttrs)?.[1] ?? "";
+        const styleStroke = /(?:^|;)\s*stroke\s*:\s*([^;]+)/i.exec(groupStyle)?.[1]?.trim();
+        const hasStyleWidth = /(?:^|;)\s*stroke-width\s*:/i.test(groupStyle);
+        const hasStyleDash = /(?:^|;)\s*stroke-dasharray\s*:/i.test(groupStyle);
+
         let color = defaultAccent;
-        if (isRelay || isArchitecture || isC4) {
+        if (styleStroke && styleStroke.toLowerCase() !== "none") {
+          color = styleStroke;
+        } else if (isRelay || isArchitecture || isC4) {
           color = accent(idx);
         } else {
           const ends = edgeEnds(edgeId, isBlock);
@@ -401,7 +444,7 @@ export function applyMotion(source: string, options: MotionOptions): Motion {
         }
 
         const isThick = /stroke-width="2\.5"|stroke-width="3"/.test(pathAttrs);
-        const isDotted = pathAttrs.includes("stroke-dasharray");
+        const isDotted = pathAttrs.includes("stroke-dasharray") || hasStyleDash;
 
         if (animate) {
           if (isRelay && totalEdges > 0) {
@@ -418,21 +461,24 @@ export function applyMotion(source: string, options: MotionOptions): Motion {
         }
 
         const wireWidth = isThick ? 3 : 2;
+        const flowWidthAttr = hasStyleWidth ? "" : ` stroke-width="${(wireWidth + 0.2).toFixed(1)}"`;
         const flowLayer =
           animate && !isRelay && !isDotted
-            ? `<path d="${d}" stroke="${color}" stroke-width="${(wireWidth + 0.2).toFixed(1)}" fill="none" class="${pfx}-flow"/>`
+            ? `<path d="${d}" stroke="${color}"${flowWidthAttr} fill="none" class="${pfx}-flow"/>`
             : "";
 
         if (!framed) {
           // Pele's wire and arrowhead as drawn; the motion runs on top
-          return `<g class="${edgeClass}" data-id="${edgeId}"><path id="${pathId}" d="${d}"${pathAttrs}/>${flowLayer}${rest}</g>`;
+          return `<g class="${edgeClass}" data-id="${edgeId}"${groupAttrs}><path id="${pathId}" d="${d}"${pathAttrs}/>${flowLayer}${rest}</g>`;
         }
         const styledRest = rest.replace(/fill="var\(--_l\)"/g, `fill="${color}" fill-opacity="0.88"`);
-        const preserveDash = isDotted ? ' stroke-dasharray="5 5"' : "";
+        const preserveDash = pathAttrs.includes("stroke-dasharray") ? ' stroke-dasharray="5 5"' : "";
         const baseOpacity = isRelay ? 0.8 : isThick ? 0.55 : (options.wireBaseOpacity ?? 0.32);
+        const strokeAttr = styleStroke ? "" : ` stroke="${color}"`;
+        const widthAttr = hasStyleWidth ? "" : ` stroke-width="${wireWidth}"`;
         return [
-          `<g class="${edgeClass}" data-id="${edgeId}">`,
-          `<path id="${pathId}" d="${d}" stroke="${color}" stroke-width="${wireWidth}" stroke-opacity="${baseOpacity}"${preserveDash} fill="none"/>`,
+          `<g class="${edgeClass}" data-id="${edgeId}"${groupAttrs}>`,
+          `<path id="${pathId}" d="${d}"${strokeAttr}${widthAttr} stroke-opacity="${baseOpacity}"${preserveDash} fill="none"/>`,
           flowLayer,
           styledRest,
           `</g>`,
@@ -581,6 +627,101 @@ function relayPacket(
     `<animate attributeName="opacity" dur="${cycleDur.toFixed(2)}s" begin="${begin.toFixed(2)}s" repeatCount="indefinite" keyTimes="${ktOpacity}" values="${valOpacity}"/>` +
     `</circle>`
   );
+}
+
+/** End point `[x, y]` of an SVG path `d` string. */
+function pathEndPoint(d: string): [number, number] | null {
+  let x = 0;
+  let y = 0;
+  let hasPoint = false;
+  const tokens = d.match(/[a-zA-Z]|-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/g);
+  if (!tokens) return null;
+  let cmd = "";
+  let i = 0;
+  const nextNum = () => Number.parseFloat(tokens[i++] ?? "0");
+  while (i < tokens.length) {
+    const tok = tokens[i]!;
+    if (/^[a-zA-Z]$/.test(tok)) {
+      cmd = tok;
+      i++;
+      if (cmd === "Z" || cmd === "z") continue;
+    }
+    switch (cmd) {
+      case "M":
+      case "L":
+      case "T":
+        x = nextNum();
+        y = nextNum();
+        hasPoint = true;
+        if (cmd === "M") cmd = "L";
+        break;
+      case "m":
+      case "l":
+      case "t":
+        x += nextNum();
+        y += nextNum();
+        hasPoint = true;
+        if (cmd === "m") cmd = "l";
+        break;
+      case "H":
+        x = nextNum();
+        hasPoint = true;
+        break;
+      case "h":
+        x += nextNum();
+        hasPoint = true;
+        break;
+      case "V":
+        y = nextNum();
+        hasPoint = true;
+        break;
+      case "v":
+        y += nextNum();
+        hasPoint = true;
+        break;
+      case "C":
+        i += 4;
+        x = nextNum();
+        y = nextNum();
+        hasPoint = true;
+        break;
+      case "c":
+        i += 4;
+        x += nextNum();
+        y += nextNum();
+        hasPoint = true;
+        break;
+      case "S":
+      case "Q":
+        i += 2;
+        x = nextNum();
+        y = nextNum();
+        hasPoint = true;
+        break;
+      case "s":
+      case "q":
+        i += 2;
+        x += nextNum();
+        y += nextNum();
+        hasPoint = true;
+        break;
+      case "A":
+        i += 5;
+        x = nextNum();
+        y = nextNum();
+        hasPoint = true;
+        break;
+      case "a":
+        i += 5;
+        x += nextNum();
+        y += nextNum();
+        hasPoint = true;
+        break;
+      default:
+        i++;
+    }
+  }
+  return hasPoint ? [x, y] : null;
 }
 
 export function clampSpeed(speed: number): number {
