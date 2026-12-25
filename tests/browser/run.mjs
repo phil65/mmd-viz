@@ -87,6 +87,30 @@ for (const mode of ["framed", "embed"]) {
   hovered[mode].after = await page.evaluate((id) => window.api[id].focus, `quadrantChart-${mode}`);
 }
 
+// Stepping while the pointer is hovering a node clears the hover highlight so .mmdi-now stays opaque
+const hoverStep = {};
+for (const mode of ["framed", "embed"]) {
+  const id = `sequence-${mode}`;
+  const node = page.locator(`#${id} g.pele-node[data-id="A"]`).first();
+  await node.scrollIntoViewIfNeeded();
+  const box = await node.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.waitForTimeout(50);
+  hoverStep[mode] = await page.evaluate((id) => {
+    const controls = window.api[id];
+    const focusBefore = controls.focus;
+    controls.next();
+    return { focusBefore, focusAfter: controls.focus };
+  }, id);
+  await page.waitForTimeout(250);
+  hoverStep[mode].nowOpacities = await page.evaluate((id) => {
+    const opacities = [...document.querySelectorAll(`#${id} .mmdi-now`)].map((el) => getComputedStyle(el).opacity);
+    window.api[id].reset();
+    return opacities;
+  }, id);
+  await page.mouse.move(1590, 1190);
+}
+
 const failures = [];
 const expect = (ok, what) => ok || failures.push(what);
 for (const mode of ["framed", "embed"]) {
@@ -132,6 +156,15 @@ for (const [mode, h] of Object.entries(hovered)) {
       Number(h.alpha) < 1 &&
       h.after === null,
     `${mode} quadrant hover: ${JSON.stringify(h)}`,
+  );
+}
+for (const [mode, hs] of Object.entries(hoverStep)) {
+  expect(
+    hs.focusBefore === "A" &&
+      hs.focusAfter === null &&
+      hs.nowOpacities.length > 0 &&
+      hs.nowOpacities.every((o) => o === "1"),
+    `${mode} step while hovering node: ${JSON.stringify(hs)}`,
   );
 }
 const hidden = results["hidden-flow"];
