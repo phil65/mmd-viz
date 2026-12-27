@@ -36,6 +36,7 @@ const results = await page.evaluate(() => {
     } else if (name === "gitGraph") {
       controls.focusOn("feat");
       row.on = count(id, ".mmdi-on");
+      row.focusedCommitOn = document.querySelector(`#${id} .pele-commit[data-id="b"]`).classList.contains("mmdi-on");
     } else if (name === "quadrantChart") {
       const on = () => [...document.querySelectorAll(`#${id} .mmdi-on`)];
       controls.focusOn("Beta");
@@ -61,6 +62,15 @@ const results = await page.evaluate(() => {
       controls.focusOn("Crash");
       row.crash = ids("mmdi-on");
     } else if (name === "state" || name === "sequence") {
+      if (name === "sequence") {
+        controls.focusOn("A");
+        const aBoxes = [...document.querySelectorAll(`#${id} g.pele-node[data-id="A"]`)];
+        row.aBoxesTotal = aBoxes.length;
+        row.aBoxesOn = aBoxes.filter((el) => el.classList.contains("mmdi-on")).length;
+        row.edgesOn = count(id, "g.pele-edge.mmdi-on");
+        row.edgeLabelsOn = count(id, "g.pele-edge-label.mmdi-on");
+        controls.reset();
+      }
       controls.next();
       controls.next();
       row.step = controls.step;
@@ -74,6 +84,7 @@ const results = await page.evaluate(() => {
     out[id] = row;
   }
   out.folded = window.foldFlow();
+  out.xmlErrors = window.xmlErrors;
   return out;
 });
 
@@ -96,6 +107,26 @@ for (const mode of ["framed", "embed"]) {
   await page.mouse.move(1595, 1195);
   await page.waitForTimeout(50);
   hovered[mode].after = await page.evaluate((id) => window.api[id].focus, `quadrantChart-${mode}`);
+}
+
+// Focusing a gitGraph branch keeps focused commit labels at full opacity after transitions settle
+const gitFocus = {};
+for (const mode of ["framed", "embed"]) {
+  const id = `gitGraph-${mode}`;
+  await page.evaluate((id) => window.api[id].focusOn("feat"), id);
+  await page.waitForTimeout(250);
+  gitFocus[mode] = await page.evaluate((id) => {
+    const focused = document.querySelector(`#${id} .pele-commit[data-id="b"]`);
+    const other = document.querySelector(`#${id} .pele-commit[data-id="a"]`);
+    const res = {
+      focusedCommitOpacity: getComputedStyle(focused).opacity,
+      focusedLabelOpacity: getComputedStyle(focused.querySelector(".pele-commit-label")).opacity,
+      otherCommitOpacity: getComputedStyle(other).opacity,
+      otherLabelOpacity: getComputedStyle(other.querySelector(".pele-commit-label")).opacity,
+    };
+    window.api[id].reset();
+    return res;
+  }, id);
 }
 
 // Stepping while the pointer is hovering a node clears the hover highlight so .mmdi-now stays opaque
@@ -130,14 +161,29 @@ for (const mode of ["framed", "embed"]) {
   expect(f.hubOn === 7 && !f.dOn, `${mode} flowchart hover: ${JSON.stringify(f)}`);
   const s = results[`sankey-${mode}`];
   expect(s.bToC && !s.xToD, `${mode} sankey flow through B: ${JSON.stringify(s)}`);
+  const g = results[`gitGraph-${mode}`];
+  expect(g.on >= 2 && g.focusedCommitOn, `${mode} gitGraph branch: ${JSON.stringify(g)}`);
+  const gf = gitFocus[mode];
   expect(
-    results[`gitGraph-${mode}`].on >= 2,
-    `${mode} gitGraph branch: ${JSON.stringify(results[`gitGraph-${mode}`])}`,
+    gf.focusedCommitOpacity === "1" &&
+      gf.focusedLabelOpacity === "1" &&
+      gf.otherCommitOpacity === "0.18" &&
+      gf.otherLabelOpacity === "1",
+    `${mode} gitGraph label opacity: ${JSON.stringify(gf)}`,
   );
   const st = results[`state-${mode}`];
   expect(st.steps === 3 && st.step === 1 && st.busyNow, `${mode} state stepping: ${JSON.stringify(st)}`);
   const sq = results[`sequence-${mode}`];
-  expect(sq.steps === 3 && sq.now >= 1 && sq.past >= 1, `${mode} sequence stepping: ${JSON.stringify(sq)}`);
+  expect(
+    sq.steps === 3 &&
+      sq.now >= 1 &&
+      sq.past >= 1 &&
+      sq.aBoxesTotal === 2 &&
+      sq.aBoxesOn === 2 &&
+      sq.edgesOn === 2 &&
+      sq.edgeLabelsOn === 2,
+    `${mode} sequence focus & stepping: ${JSON.stringify(sq)}`,
+  );
   const c = results[`composite-${mode}`];
   // The note's line is no step; edges to the composite state are not those of a state in it
   expect(
@@ -200,6 +246,8 @@ for (const [mode, hs] of Object.entries(hoverStep)) {
 const hidden = results["hidden-flow"];
 expect(hidden.hubOn === 7 && !hidden.dOn, `set up while hidden, hovered once shown: ${JSON.stringify(hidden)}`);
 expect(results.folded.includes("backend") && !results.folded.includes("db"), `subgraph fold: ${results.folded}`);
+const badXml = Object.entries(results.xmlErrors).filter(([, err]) => err !== null);
+expect(badXml.length === 0, `invalid XML SVGs: ${JSON.stringify(badXml)}`);
 expect(errors.length === 0, `page errors: ${errors.join("; ")}`);
 await browser.close();
 

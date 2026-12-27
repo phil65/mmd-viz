@@ -27,15 +27,20 @@ const OPTIONS: Record<string, Parameters<typeof interactive>[1]> = {
 };
 
 const api: Record<string, unknown> = {};
+const xmlErrors: Record<string, string | null> = {};
 for (const [name, source] of Object.entries(SOURCES)) {
   for (const mode of ["framed", "embed"] as const) {
     const box = document.createElement("div");
     box.id = `${name}-${mode}`;
-    if (mode === "framed") box.innerHTML = renderAnimatedSvg(source, { animate: false, idPrefix: `${name}f` });
+    let svgText: string;
+    if (mode === "framed") svgText = renderAnimatedSvg(source, { animate: false, idPrefix: `${name}f` });
     else {
       const drawn = render(source, { responsive: false, idPrefix: `${name}e-` });
-      box.innerHTML = animateSvg(drawn.svg, drawn.type, { idPrefix: `${name}e` });
+      svgText = animateSvg(drawn.svg, drawn.type, { idPrefix: `${name}e` });
     }
+    const parsed = new DOMParser().parseFromString(svgText, "image/svg+xml");
+    xmlErrors[box.id] = parsed.querySelector("parsererror")?.textContent ?? null;
+    box.innerHTML = svgText;
     document.body.append(box);
     const type = name === "subgraphs" ? "flowchart" : name === "composite" ? "state" : name;
     api[box.id] = interactive(box.querySelector("svg")!, { type, ...OPTIONS[name] });
@@ -51,7 +56,8 @@ for (const [name, source] of Object.entries(SOURCES)) {
   api["hidden-flow"] = interactive(box.querySelector("svg")!, { type: "flowchart" });
   box.hidden = false;
 }
-(window as unknown as { api: unknown; foldFlow: unknown }).api = api;
+(window as unknown as { api: unknown; foldFlow: unknown; xmlErrors: unknown }).api = api;
+(window as unknown as { xmlErrors: unknown }).xmlErrors = xmlErrors;
 // Folding a subgraph: the redrawn chart has one node for it
 (window as unknown as { foldFlow: () => string[] }).foldFlow = () => {
   const folded = fold(SOURCES.subgraphs!, "flowchart", new Set(["backend"]))!;

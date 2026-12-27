@@ -147,6 +147,22 @@ describe("renderAnimatedSvg", () => {
     expect(svg).toContain("<animateTransform");
   });
 
+  it("pulses gantt tasks marked both crit and active while keeping their critical color", () => {
+    const gantt = `gantt
+      dateFormat YYYY-MM-DD
+      section S
+      Active     :active, a, 2026-01-01, 2d
+      CritOnly   :crit, b, after a, 2d
+      CritActive :crit, active, c, after b, 2d
+    `;
+    const svg = renderAnimatedSvg(gantt);
+    expect(svg).toMatch(/<g class="pele-task pele-active mmd-working" data-id="a">/);
+    expect(svg).toMatch(/<g class="pele-task pele-crit" data-id="b"><rect [^>]*fill="var\(--pele-critical/);
+    expect(svg).toMatch(
+      /<g class="pele-task pele-active pele-crit mmd-working" data-id="c"><rect [^>]*fill="var\(--pele-critical/,
+    );
+  });
+
   it("animates timeline axis and milestone dots", () => {
     const tl = `timeline
       2025 : Native Agents

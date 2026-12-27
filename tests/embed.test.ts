@@ -40,8 +40,15 @@ describe("animateSvg (embed in an app)", () => {
   it("keeps series colors of sankey ribbons and git branches", () => {
     const sankey = drawn("sankey-beta\n  A,B,10\n  A,C,5");
     expect(animateSvg(sankey.svg, sankey.type)).toMatch(/<circle r="[^"]+" fill="var\(--pele-series-/);
-    const git = drawn("gitGraph\n  commit\n  branch f\n  commit\n  checkout main\n  merge f");
-    expect(animateSvg(git.svg, git.type)).toContain("mmd-flash");
+    const git = drawn('gitGraph\n  commit id: "a"\n  branch f\n  commit id: "b"\n  checkout main\n  merge f');
+    const out = animateSvg(git.svg, git.type);
+    const halos = [...out.matchAll(/<circle [^>]*class="mmd-flash"[^>]*\/>/g)].map((m) => m[0]);
+    expect(halos.length).toBe(3);
+    for (const halo of halos) {
+      expect(halo).toMatch(/ stroke="var\(--pele-series-\d+,#[0-9a-f]+\)"/);
+      expect(halo).not.toContain('stroke=" ');
+      expect(halo).not.toContain('stroke="var(--_bg)"');
+    }
   });
 
   it("rejects what isn't an SVG", () => {

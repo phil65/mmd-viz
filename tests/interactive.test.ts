@@ -18,6 +18,30 @@ describe("interactive geometry", () => {
     expect(nearestBox({ x: 125, y: 10 }, boxes)).toBeNull();
   });
 
+  it("matches against any box when an id spans multiple shapes (e.g. sequence participant + lifeline)", () => {
+    const multi = new Map([
+      [
+        "Alice",
+        [
+          { x: 0, y: 0, width: 60, height: 40 },
+          { x: 0, y: 260, width: 60, height: 40 },
+          { x: 30, y: 40, width: 0, height: 220 },
+        ],
+      ],
+      [
+        "Bob",
+        [
+          { x: 140, y: 0, width: 60, height: 40 },
+          { x: 140, y: 260, width: 60, height: 40 },
+          { x: 170, y: 40, width: 0, height: 220 },
+        ],
+      ],
+    ]);
+    expect(nearestBox({ x: 30, y: 150 }, multi)).toBe("Alice");
+    expect(nearestBox({ x: 163, y: 150 }, multi)).toBe("Bob");
+    expect(nearestBox({ x: 100, y: 150 }, multi)).toBeNull();
+  });
+
   it("finds the frame around nodes when an edge ends on its border", () => {
     const frames = new Map([["group", { x: 180, y: -20, width: 90, height: 60 }]]);
     const end = (x: number, y: number) => nearestBox({ x, y }, boxes, 24, frames);
