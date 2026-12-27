@@ -95,7 +95,7 @@ const POINT_LABEL = ".pele-point-labels > .pele-label";
 const STYLE = `
   .${FOCUS} .pele-node:not(.${ON}), .${FOCUS} .pele-edge:not(.${ON}), .${FOCUS} .pele-edge-label:not(.${ON}),
   .${FOCUS} .pele-sankey-link:not(.${ON}), .${FOCUS} .pele-sankey-node:not(.${ON}), .${FOCUS} g.pele-label:not(.${ON}),
-  .${FOCUS} .pele-commit:not(.${ON}), .${FOCUS} .pele-commit-label:not(.${ON}), .${FOCUS} .pele-branch:not(.${ON}),
+  .${FOCUS} .pele-commit:not(.${ON}), .${FOCUS} .pele-branch:not(.${ON}),
   .${FOCUS} [class$="-packets"], .${FOCUS} [class$="-flow"]:not(.${ON}):not(.${ON} *),
   .${FOCUS} .pele-point:not(.${ON}), .${FOCUS} ${POINT_LABEL}:not(.${ON}),
   .${FOCUS} .pele-plot .pele-series:not(.${ON}), .${FOCUS}.${SERIES} .pele-legend-item:not(.${ON}),
@@ -148,17 +148,20 @@ export function distanceToFrame(point: Point, box: Box): number {
  */
 export function nearestBox(
   point: Point,
-  boxes: ReadonlyMap<string, Box>,
+  boxes: ReadonlyMap<string, Box | readonly Box[]>,
   reach = 24,
   frames: ReadonlyMap<string, Box> = new Map(),
 ): string | null {
   let best: string | null = null;
   let bestDistance = reach;
-  for (const [id, box] of boxes) {
-    const distance = distanceToBox(point, box);
-    if (distance < bestDistance || (distance === bestDistance && best === null)) {
-      best = id;
-      bestDistance = distance;
+  for (const [id, entry] of boxes) {
+    const list = Array.isArray(entry) ? entry : [entry as Box];
+    for (const box of list) {
+      const distance = distanceToBox(point, box);
+      if (distance < bestDistance || (distance === bestDistance && best === null)) {
+        best = id;
+        bestDistance = distance;
+      }
     }
   }
   // An arrow ends its head's length before what it points at
@@ -310,9 +313,12 @@ export function interactive(svg: SVGSVGElement, options: InteractiveOptions = {}
   svg.prepend(style);
 
   // Nodes and the edges between them, from where each edge starts and ends
-  const nodes = new Map<string, SVGGraphicsElement>();
+  const nodes = new Map<string, SVGGraphicsElement[]>();
   for (const el of svg.querySelectorAll<SVGGraphicsElement>("g.pele-node[data-id]")) {
-    nodes.set(el.dataset.id ?? "", el);
+    const id = el.dataset.id ?? "";
+    const list = nodes.get(id);
+    if (list) list.push(el);
+    else nodes.set(id, [el]);
   }
   // Subgraphs and composite states, which edges can lead to as well
   const clusters = new Map<string, SVGGElement>();
@@ -363,10 +369,23 @@ export function interactive(svg: SVGSVGElement, options: InteractiveOptions = {}
     members: Map<string, SVGGraphicsElement[]>;
   } | null = null;
   const measure = () => {
-    const boxes = new Map<string, Box>();
-    for (const [id, el] of nodes) {
+    const boxes = new Map<string, Box[]>();
+    const addBox = (id: string, el: SVGGraphicsElement) => {
       const box = boxIn(svg, el);
-      if (box && (box.width > 0 || box.height > 0)) boxes.set(id, box);
+      if (!box || (box.width === 0 && box.height === 0)) return;
+      const list = boxes.get(id);
+      if (list) list.push(box);
+      else boxes.set(id, [box]);
+    };
+    for (const [id, els] of nodes) {
+      for (const el of els) addBox(id, el);
+    }
+    if (type === "sequence") {
+      // Messages attach along a participant's lifeline or activation bar between its top and bottom boxes
+      for (const el of svg.querySelectorAll<SVGGraphicsElement>(".pele-lifeline[data-id], .pele-activation[data-id]")) {
+        const id = el.dataset.id ?? "";
+        if (nodes.has(id)) addBox(id, el);
+      }
     }
     const frames = new Map<string, Box>();
     const members = new Map<string, SVGGraphicsElement[]>();
@@ -375,12 +394,12 @@ export function interactive(svg: SVGSVGElement, options: InteractiveOptions = {}
       const box = frame && boxIn(svg, frame);
       if (!box || box.width === 0) continue;
       frames.set(id, box);
-      const inside = [...boxes].filter(
-        ([, { x, y, width, height }]) => distanceToBox({ x: x + width / 2, y: y + height / 2 }, box) === 0,
+      const inside = [...boxes].filter(([, list]) =>
+        list.some(({ x, y, width, height }) => distanceToBox({ x: x + width / 2, y: y + height / 2 }, box) === 0),
       );
       members.set(
         id,
-        inside.map(([node]) => nodes.get(node)!),
+        inside.flatMap(([node]) => nodes.get(node) ?? []),
       );
     }
     const endAt = (point: Point) => nearestBox(point, boxes, undefined, frames);
@@ -431,7 +450,7 @@ export function interactive(svg: SVGSVGElement, options: InteractiveOptions = {}
     if (!id) return [];
     const cluster = clusters.get(id);
     const node = nodes.get(id);
-    return [...(node ? [node] : []), ...(cluster ? [cluster, ...(geometry().members.get(id) ?? [])] : [])];
+    return [...(node ?? []), ...(cluster ? [cluster, ...(geometry().members.get(id) ?? [])] : [])];
   };
 
   const state: InteractiveState = {

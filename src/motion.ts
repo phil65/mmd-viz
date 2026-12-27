@@ -259,9 +259,8 @@ export function applyMotion(source: string, options: MotionOptions): Motion {
       (full, cls: string, tid: string, tag: string, attrs: string) => {
         const active = cls.includes("pele-active");
         const working = active && animate ? ` ${pfx}-working` : "";
-        if (!framed)
+        if (!framed || cls.includes("pele-crit"))
           return working ? full.replace(`class="pele-task${cls}"`, `class="pele-task${cls}${working}"`) : full;
-        if (cls.includes("pele-crit")) return full;
         const color = accent(taskIdx++);
         const done = cls.includes("pele-done");
         const paint = done
@@ -396,7 +395,7 @@ export function applyMotion(source: string, options: MotionOptions): Motion {
         commitRegex,
         (full, _cls: string, _cid: string, cx: string, cy: string, r: string, attrs: string) => {
           const idx = commitIdx++;
-          const color = seriesAccent(attrs, idx);
+          const color = seriesAccent(commitPaint(attrs, accent(idx)), idx);
           const haloR = (Number.parseFloat(r) + 4.5).toFixed(1);
           const cycle = Math.max(gitEdges, 1) * RELAY_STEP;
           const lastSlot = lastSlotForCommit.get(idx);
@@ -569,6 +568,14 @@ function motionCss(
         /* SMIL ignores the media query: what moves by it (packets, playhead, markers) goes */
         .${pfx}-packets, .${pfx}-smil { display: none; }
       }${grow}${entrances ? entranceCss(pfx, speed) : ""}${beat ? beatCss(pfx, speed) : ""}`;
+}
+
+/** Extracts the paint value (preferring a series color) from a commit circle's attributes. */
+function commitPaint(attrs: string, fallback: string): string {
+  const paints = [/\bstroke="([^"]+)"/.exec(attrs)?.[1], /\bfill="([^"]+)"/.exec(attrs)?.[1]].filter((v): v is string =>
+    Boolean(v && v !== "none" && v !== "var(--_bg)"),
+  );
+  return paints.find((v) => v.includes("--pele-series-")) ?? paints[0] ?? fallback;
 }
 
 /**
